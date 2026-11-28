@@ -56,9 +56,13 @@ export async function launchObsidian({rootDir, vaultDir, pluginFiles, port}) {
 	if (!session) throw new Error(`Obsidian did not open a debugging port on ${port}`);
 	await session.ev(`new Promise((resolve) => { const ok = () => window.app?.workspace?.layoutReady; if (ok()) return resolve(true); const t = setInterval(() => { if (ok()) { clearInterval(t); resolve(true); } }, 200); })`);
 	await session.ev(`(async () => {
-		app.plugins.setEnable(true);
+		// setEnable loads every plugin in community-plugins.json. It must be
+		// awaited: enabling the plugin while that load was still reading its
+		// script loaded it a second time (Obsidian 1.15), and the two copies
+		// tore down each other's reading view columns.
 		await app.plugins.loadManifests();
-		await app.plugins.enablePluginAndSave(${JSON.stringify(PLUGIN_ID)});
+		await app.plugins.setEnable(true);
+		if (!app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]) await app.plugins.enablePluginAndSave(${JSON.stringify(PLUGIN_ID)});
 		// A new vault with plugins asks whether to trust its author, shortly after it opens.
 		for (let i = 0; i < 25; i++) {
 			const trust = [...document.querySelectorAll(".modal-container button")].find((b) => /trust author/i.test(b.textContent));
