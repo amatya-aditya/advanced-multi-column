@@ -24,11 +24,13 @@ import {
 	applyPendingScroll,
 	createLineIndex,
 	FILL_MARGIN_LINES,
+	headingLinesOf,
 	installReadingScrollMapping,
 	pendingScrollLine,
 	releasePendingScroll,
 	setLayerFiller,
 	setLayoutSync,
+	tagPieceLines,
 	tagSourceLines,
 	uninstallReadingScrollMapping,
 } from "./reading-scroll";
@@ -345,18 +347,32 @@ const HEADER_SPACE_VAR = "--amc-header-space";
  * Obsidian keeps the header's measured height while it is removed. When it
  * is put back with no section after it, Obsidian's last-child rule drops its
  * bottom margin; keep that part too.
+ *
+ * Obsidian's own measure of the header (`header.height`) can't be used: it
+ * is the distance to the next section, and those are hidden, so it came out
+ * negative and no space was kept (#49: links far down the note landed the
+ * header's height too high). Instead, where the layer starts while the
+ * header is shown is recorded, and while it is not, the difference is kept.
  */
+const layerTopWithHeader = new WeakMap<HTMLElement, number>();
+
 function keepHeaderSpace(sizer: HTMLElement, view: MarkdownView | null): void {
 	const previewEl = sizer.parentElement;
 	if (!previewEl) return;
 	const renderer = (view?.previewMode as unknown as {renderer?: RendererHeader} | undefined)?.renderer;
 	const header = renderer?.sizerEl === sizer ? renderer.header : null;
-	const height = header?.height ?? 0;
+	const host = previewEl.querySelector<HTMLElement>(":scope > .amc-reading-columns-host, :scope > .markdown-preview-sizer > .amc-reading-columns-host");
 	let missing = 0;
-	if (header?.el && height > 0) {
-		if (!header.el.isConnected) missing = height;
-		else if (header.el.parentElement === sizer && !header.el.nextElementSibling) {
-			missing = Math.max(0, height - header.el.offsetHeight);
+	if (header?.el && host) {
+		const kept = parseFloat(previewEl.style.getPropertyValue(HEADER_SPACE_VAR)) || 0;
+		const layerTop = host.getBoundingClientRect().top - previewEl.getBoundingClientRect().top + previewEl.scrollTop - kept;
+		const whole = header.el.isConnected && !(header.el.parentElement === sizer && !header.el.nextElementSibling);
+		if (whole) {
+			layerTopWithHeader.set(header.el, layerTop);
+		} else {
+			const withHeader = layerTopWithHeader.get(header.el);
+			if (withHeader !== undefined) missing = Math.max(0, withHeader - layerTop);
+			else if (!header.el.isConnected && (header.height ?? 0) > 0) missing = header.height!;
 		}
 	}
 	const space = missing > 0 ? `${missing}px` : "";
@@ -551,6 +567,8 @@ interface BlockSource {
 	text: string;
 	from: number;
 	to: number;
+	/** 0-based line of an offset in `text`. */
+	lineOf: (offset: number) => number;
 }
 
 function pieceSourceIn(block: BlockSource | null, piece: string): PieceSource | null {
@@ -568,6 +586,12 @@ function renderMarkdownInto(
 	block: BlockSource | null,
 ): void {
 	const source = pieceSourceIn(block, markdown);
+	if (source && block) {
+		// Its lines, so scroll positions map onto it (see reading-scroll).
+		const from = source.pieceFrom();
+		const firstLine = block.lineOf(from);
+		tagPieceLines(el, firstLine, block.lineOf(from + source.piece.length), headingLinesOf(source.piece, firstLine));
+	}
 	const footnotes = tasks.footnotes;
 	if (!footnotes) {
 		tasks.push(
@@ -879,7 +903,7 @@ async function buildWrapper(
 	const addText = (from: number, to: number, lastLine: number): void => {
 		const markdown = text.slice(from, to);
 		if (markdown.trim().length === 0) return;
-		const block = {text, from, to};
+		const block = {text, from, to, lineOf};
 		addBlock("text", markdown, lineOf(from), lastLine, (owner, parent) =>
 			renderMarkdownSegment(plugin, owner, parent, markdown, sourcePath, tasks, block));
 	};
@@ -887,7 +911,7 @@ async function buildWrapper(
 	let cursor = getFrontmatterEnd(text);
 	for (const region of regions) {
 		addText(cursor, region.from, lineOf(Math.max(cursor, region.from - 1)));
-		const block = {text, from: region.from, to: region.to};
+		const block = {text, from: region.from, to: region.to, lineOf};
 		addBlock("columns", text.slice(region.from, region.to), region.lineStart, region.lineEnd, (owner, parent) => {
 			buildColumnsRegion(plugin, owner, parent, region, sourcePath, 0, tasks, block);
 			const container = parent.lastElementChild;
