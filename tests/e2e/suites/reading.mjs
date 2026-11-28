@@ -413,4 +413,62 @@ export default [
 			assert.ok(samples.some((s) => s.layer === "Long.md"), "the columns never appeared");
 		},
 	},
+	{
+		name: "heading links land on headings in columns of unequal height, and the outline marks them (#49)",
+		async run(o) {
+			const rows = Array.from({length: 60}, (_, i) => `| ${i + 1} | Example |`).join("\n");
+			const tail = Array.from({length: 30}, (_, i) => `End paragraph ${i + 1}, long enough to wrap across the line at least once or twice.`).join("\n\n");
+			await o.call("write", "Outline.md", `# Example\n- [[#Program]]\n- [[#Resources]]\n\n%% col-start %%\n%% col-break:50 %%\n\n## Program\n### Overview\nShort text.\n\n%% col-break:50 %%\n\n## Resources\n### Table\n| Item | Notes |\n| --- | --- |\n${rows}\n\n### Deep heading\n\nDeep text.\n\n%% col-end %%\n\n## End\n\n${tail}\n`);
+			assert.ok(await o.call("openReading", "Outline.md"), "the note's columns did not show");
+			const landed = await o.ev(`(async () => {
+				const leaf = app.workspace.getLeavesOfType("markdown")[0];
+				const headings = app.metadataCache.getFileCache(app.vault.getAbstractFileByPath("Outline.md")).headings;
+				const out = [];
+				for (const name of ["Resources", "Deep heading", "Program", "Table", "End", "Overview"]) {
+					await app.workspace.openLinkText("Outline#" + name, "Outline.md");
+					await new Promise((r) => setTimeout(r, 700));
+					const pv = leaf.view.containerEl.querySelector(".markdown-reading-view .markdown-preview-view");
+					const el = [...pv.querySelectorAll(".columns-rv-wrapper :is(h1, h2, h3)")].find((h) => h.textContent.trim() === name);
+					const line = headings.find((h) => h.heading === name).position.start.line;
+					out.push({name, top: Math.round(el.getBoundingClientRect().top - pv.getBoundingClientRect().top), line, read: leaf.view.previewMode.renderer.getScroll()});
+				}
+				return out;
+			})()`);
+			for (const h of landed) {
+				assert.ok(Math.abs(h.top) <= 3, `${h.name} is ${h.top}px from the top of the view`);
+				assert.equal(h.read, h.line, `${h.name}: the view reports line ${h.read}, not the heading's line`);
+			}
+		},
+	},
+	...["source", "preview"].map((mode) => ({
+		name: `other plugins' post-processors get the source lines of what columns show (#48, ${mode === "preview" ? "reading view" : "live preview"})`,
+		async run(o) {
+			const note = "# Source lines\n\n```js hl:1\nconst outside = 1;\n```\n\n%% col-start %%\n%% col-break %%\nLeft\n\n```csharp hl:1,3\nint a = 1;\n```\n%% col-break %%\n```js hl:2\nconst b = 2;\n```\n%% col-end %%\n";
+			await o.call("write", "SourceLines.md", note);
+			// Stands in for a plugin like Codeblock Customizer, which reads a code block's first line.
+			await o.ev(`(() => {
+				window.__amcSections = [];
+				if (!window.__amcSectionProbe) {
+					window.__amcSectionProbe = true;
+					app.plugins.plugins["advanced-multi-column"].registerMarkdownPostProcessor((el, ctx) => {
+						// Only what the plugin renders: Obsidian's own (hidden) render has the lines anyway.
+						if (!window.__amcSections || !el.closest(".columns-rv-wrapper, .amc-columns-host")) return;
+						for (const code of el.querySelectorAll("pre > code")) {
+							const info = ctx.getSectionInfo(code);
+							window.__amcSections.push(info ? info.text.split("\\n").slice(info.lineStart, info.lineEnd + 1).filter((l) => l.startsWith("\`\`\`") && l.length > 3) : null);
+						}
+					});
+				}
+				return true;
+			})()`);
+			await o.call("layout", "Plain.md");
+			await o.call("layout", "SourceLines.md", undefined, mode);
+			await o.sleep(1500);
+			const seen = await o.ev(`(() => { const s = window.__amcSections; window.__amcSections = null; return s; })()`);
+			const fences = new Set(seen.flat().filter(Boolean));
+			for (const fence of ["```csharp hl:1,3", "```js hl:2"].concat(mode === "preview" ? ["```js hl:1"] : [])) {
+				assert.ok(fences.has(fence), `no post-processor saw ${fence}: ${JSON.stringify(seen)}`);
+			}
+		},
+	})),
 ];

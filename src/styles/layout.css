@@ -802,6 +802,11 @@
 	display: none;
 }
 
+/* The column's height while its editor replaces the rendering (see editor/click-anchor). */
+.columns-container .amc-edit-hold {
+	min-height: var(--amc-edit-hold-height);
+}
+
 .columns-container .column-editor {
 	display: none;
 	width: 100%;

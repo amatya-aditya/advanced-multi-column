@@ -1,6 +1,6 @@
 import {EditorView} from "@codemirror/view";
 import {Component, MarkdownRenderer, Scope, setIcon} from "obsidian";
-import {findColumnRegions, serializeColumns} from "../core/parser";
+import {findColumnRegions, serializeColumns, trimBlankLines} from "../core/parser";
 import {getPluginInstance} from "../core/plugin-ref";
 import {ColumnEditorSuggest, SlashCommandSuggest} from "../editor/editor-suggest";
 import {ThirdPartySuggestBridge} from "../editor/third-party-suggest";
@@ -23,6 +23,7 @@ import {extractFootnoteDefinitions} from "../core/footnotes";
 import {wireDragItem} from "./column-drag";
 import {applyBetterBullets} from "./better-bullets";
 import {addFoldControls} from "./fold";
+import {pieceOfBlock, renderWithSource, type PieceSource} from "./section-source";
 import {
 	insertColumnAfter,
 	insertColumnAfterOpposite,
@@ -42,7 +43,7 @@ export function parseColumnHeader(content: string): {type: string; title: string
 		if (trimmed.length === 0) continue;
 		const match = trimmed.match(HEADER_RE);
 		if (!match) return null;
-		const rest = [...lines.slice(0, i), ...lines.slice(i + 1)].join("\n").trim();
+		const rest = trimBlankLines([...lines.slice(0, i), ...lines.slice(i + 1)].join("\n"));
 		return {type: match[1]!, title: match[2]!.trim(), restContent: rest};
 	}
 	return null;
@@ -228,6 +229,21 @@ export function applyCompactPreviewSpacing(target: HTMLElement): void {
 
 // ── Markdown Rendering ──────────────────────────────────────
 
+/**
+ * Where a piece of this block is written in the note, read when another
+ * plugin's post-processor asks (see section-source). The block's offset is
+ * refreshed then, and the piece is dropped once the block's text changed.
+ */
+function livePreviewPieceSource(ctx: RenderContext, piece: string): PieceSource | null {
+	const {region, source, view} = ctx;
+	return pieceOfBlock(() => view.state.doc.toString(), source, () => {
+		refreshRegionPosition(region);
+		const {doc} = view.state;
+		if (region.from + source.length > doc.length) return -1;
+		return doc.sliceString(region.from, region.from + source.length) === source ? region.from : -1;
+	}, piece);
+}
+
 export function renderMarkdown(
 	parent: HTMLElement,
 	content: string,
@@ -252,7 +268,7 @@ export function renderMarkdown(
 				.then(() => {
 					if (footnotes) applyNoteFootnotes(target, footnotes, {inlineNumbers: []}, "live");
 				});
-		void MarkdownRenderer.render(plugin.app, markdown, parent, sourcePath, component).then(() => {
+		void renderWithSource(plugin.app, markdown, parent, sourcePath, component, livePreviewPieceSource(ctx, content)).then(() => {
 			if (footnotes && piece) applyNoteFootnotes(parent, footnotes, piece, "live");
 			void Promise.all(renderLiveFootnoteDefinitions(parent, definitions, renderFootnotes));
 			// Unwrap <p> inside <li> (loose lists) so parent items render
@@ -1006,7 +1022,7 @@ function renderEditableTextSegment(
 function spliceTextSegment(content: string, from: number, to: number, text: string): string {
 	const before = content.slice(0, from).replace(/\s+$/, "");
 	const after = content.slice(to).replace(/^\s*\n/, "");
-	const middle = text.replace(/^\n+|\s+$/g, "");
+	const middle = trimBlankLines(text);
 	return [before, middle, after].filter((part) => part.length > 0).join("\n\n");
 }
 

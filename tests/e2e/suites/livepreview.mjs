@@ -307,4 +307,70 @@ export default [
 			assert.equal(builds, 0);
 		},
 	},
+	{
+		name: "clicking text far down a long column edits it there, without scrolling away",
+		async run(o) {
+			const lines = Array.from({length: 80}, (_, i) => `Left line ${i + 1} of a long column, with words to wrap.`).join("\n\n");
+			await o.call("write", "LongColumn.md", `# Long column\n\nIntro.\n\n%% col-start %%\n%% col-break %%\n${lines}\n%% col-break %%\nShort right column.\n%% col-end %%\n\nTail.\n`);
+			await o.call("layout", "LongColumn.md");
+			await o.sleep(800);
+			for (const n of [40, 75]) {
+				const needle = `Left line ${n} of`;
+				const before = await o.ev(`(async () => {
+					const p = [...${leafEl}.querySelectorAll(".column-preview p")].find((e) => e.textContent.startsWith(${JSON.stringify(needle)}));
+					p.scrollIntoView({block: "center"});
+					await new Promise((r) => setTimeout(r, 500));
+					const r = p.getBoundingClientRect();
+					return {x: Math.round(r.left + 40), y: Math.round(r.top + 10)};
+				})()`);
+				await o.click(before);
+				await o.sleep(800);
+				const after = await o.ev(`(() => {
+					const sel = document.getSelection();
+					const node = sel.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+					const line = node?.closest?.(".amc-embedded-editor .cm-line");
+					const r = line?.getBoundingClientRect();
+					return {caret: line?.textContent.slice(0, 20) ?? null, y: r ? Math.round(r.top + r.height / 2) : null};
+				})()`);
+				assert.ok(after.caret?.startsWith(needle), `the caret is not on the clicked line ${n}: ${after.caret}`);
+				assert.ok(Math.abs(after.y - before.y) < 40, `line ${n} moved from y=${before.y} to y=${after.y}`);
+				await o.key("Escape");
+				await o.sleep(500);
+			}
+		},
+	},
+	{
+		name: "an empty task on a column's last line is a task, and stays one when the block is saved (#51)",
+		async run(o) {
+			await o.call("write", "EmptyTask.md", "# Empty task\n\n%% col-start %%\n%% col-break %%\n- [ ] \n%% col-break %%\nRight\n%% col-end %%\n");
+			const boxes = async (mode) => {
+				if (mode === "preview") assert.ok(await o.call("openReading", "EmptyTask.md"), "the note's columns did not show");
+				else await o.call("layout", "EmptyTask.md", undefined, mode);
+				const root = mode === "source" ? ".amc-columns-host" : ".columns-rv-wrapper";
+				let counts = [];
+				for (let i = 0; i < 20; i++) {
+					await o.sleep(200);
+					counts = await o.ev(`[...${leafEl}.querySelectorAll(${JSON.stringify(root + " .column-item")})].map((c) => c.querySelectorAll("input.task-list-item-checkbox").length)`);
+					if (counts.length === 2 && counts[0] === 1) break;
+				}
+				return counts;
+			};
+			assert.deepEqual(await boxes("source"), [1, 0], "live preview");
+			assert.deepEqual(await boxes("preview"), [1, 0], "reading view");
+			// Editing the other column writes the whole block again.
+			await o.call("layout", "EmptyTask.md");
+			await o.click(await o.call("columnPoint", "L", 1));
+			await o.sleep(600);
+			assert.ok(await o.call("focusInColumnEditor", "L"), "the column editor did not open");
+			await o.type("Edited ");
+			await o.key("Escape");
+			let text = "";
+			for (let i = 0; i < 30 && !text.includes("Edited"); i++) {
+				await o.sleep(200);
+				text = await o.call("read", "EmptyTask.md");
+			}
+			assert.ok(text.includes("Edited"), `the edit was not saved: ${JSON.stringify(text)}`);
+			assert.ok(/^- \[ \] $/m.test(text), `the task lost its trailing space: ${JSON.stringify(text)}`);
+		},
+	},
 ];

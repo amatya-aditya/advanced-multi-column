@@ -96,6 +96,123 @@ function activeBlocks(previewEl: HTMLElement): Block[] | null {
 	return blocks.length > 0 ? blocks : null;
 }
 
+// ── Pieces: the markdown renders inside a block ───────────────
+//
+// A top-level block spans many lines, and a column block shows its columns
+// side by side, so a line's position cannot be interpolated over the block
+// (#49: heading links landed hundreds of pixels off). Every markdown render
+// in the layer is tagged with its own source lines, and the headings in it
+// are exact anchors; a line is placed between the anchors around it.
+
+const PIECE_FROM = "amcPieceFrom";
+const PIECE_TO = "amcPieceTo";
+const PIECE_SELECTOR = "[data-amc-piece-from]";
+/** Headings drawn inside these are not the piece's own headings. */
+const FOREIGN_HEADING = ".callout, blockquote, .internal-embed, .markdown-embed, .footnotes, .amc-footnotes";
+const HEADING_LINE_RE = /^ {0,3}#{1,6}(?:[ \t]|$)/;
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
+
+/** Source lines (0-based) of a piece's own ATX headings, outside code blocks. */
+export function headingLinesOf(piece: string, firstLine: number): number[] {
+	const lines: number[] = [];
+	let fence: string | null = null;
+	piece.split("\n").forEach((text, i) => {
+		const fenceMatch = text.match(FENCE_RE);
+		if (fence !== null) {
+			if (fenceMatch && fenceMatch[1]!.startsWith(fence)) fence = null;
+			return;
+		}
+		if (fenceMatch) {
+			fence = fenceMatch[1]!;
+			return;
+		}
+		if (HEADING_LINE_RE.test(text)) lines.push(firstLine + i);
+	});
+	return lines;
+}
+
+const pieceHeadingLines = new WeakMap<HTMLElement, number[]>();
+
+/** Tag a rendered piece of markdown with the source lines it shows (0-based, inclusive). */
+export function tagPieceLines(el: HTMLElement, from: number, to: number, headingLines: number[]): void {
+	el.dataset[PIECE_FROM] = String(from);
+	el.dataset[PIECE_TO] = String(Math.max(from, to));
+	pieceHeadingLines.set(el, headingLines);
+}
+
+interface Anchor {
+	line: number;
+	y: number;
+}
+
+interface Piece {
+	from: number;
+	to: number;
+	top: number;
+	bottom: number;
+	anchors: Anchor[];
+}
+
+/** The pieces in a block, with their anchors (in scroll coordinates). */
+function piecesIn(blockEl: HTMLElement, originTop: number): Piece[] {
+	const els = blockEl.matches(PIECE_SELECTOR) ? [blockEl] : Array.from(blockEl.querySelectorAll<HTMLElement>(PIECE_SELECTOR));
+	const pieces: Piece[] = [];
+	for (const el of els) {
+		const from = Number(el.dataset[PIECE_FROM]);
+		const to = Number(el.dataset[PIECE_TO]);
+		if (!Number.isFinite(from) || !Number.isFinite(to)) continue;
+		const rect = el.getBoundingClientRect();
+		if (rect.height === 0) continue;
+		const top = rect.top - originTop;
+		const bottom = rect.bottom - originTop;
+		const anchors: Anchor[] = [{line: from, y: top}];
+		const headingLines = pieceHeadingLines.get(el) ?? [];
+		const headings = Array.from(el.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")).filter((h) => {
+			const foreign = h.closest(FOREIGN_HEADING);
+			return !foreign || !el.contains(foreign);
+		});
+		// Pair source and rendered headings in order; if they differ in
+		// number (e.g. setext headings), the piece is interpolated as a whole.
+		if (headings.length === headingLines.length) {
+			headings.forEach((h, i) => {
+				const r = h.getBoundingClientRect();
+				if (r.height === 0) return; // folded away
+				const anchor = {line: headingLines[i]!, y: r.top - originTop};
+				const last = anchors[anchors.length - 1]!;
+				if (anchor.line === last.line) last.y = Math.max(last.y, anchor.y);
+				else if (anchor.line > last.line && anchor.y >= last.y) anchors.push(anchor);
+			});
+		}
+		const last = anchors[anchors.length - 1]!;
+		if (to + 1 > last.line) anchors.push({line: to + 1, y: Math.max(bottom, last.y)});
+		pieces.push({from, to, top, bottom, anchors});
+	}
+	return pieces;
+}
+
+function yForLine(anchors: Anchor[], line: number): number {
+	for (let i = 0; i < anchors.length - 1; i++) {
+		const a = anchors[i]!;
+		const b = anchors[i + 1]!;
+		if (line < b.line) return a.y + (Math.max(0, line - a.line) / (b.line - a.line)) * (b.y - a.y);
+	}
+	return anchors[anchors.length - 1]!.y;
+}
+
+function lineForY(anchors: Anchor[], y: number): number {
+	for (let i = 0; i < anchors.length - 1; i++) {
+		const a = anchors[i]!;
+		const b = anchors[i + 1]!;
+		if (y < b.y) return a.line + (b.y > a.y ? (Math.max(0, y - a.y) / (b.y - a.y)) * (b.line - a.line) : 0);
+	}
+	return anchors[anchors.length - 1]!.line;
+}
+
+/** Scroll coordinates: offset of the preview's content top in the viewport. */
+function scrollOrigin(previewEl: HTMLElement): number {
+	return previewEl.getBoundingClientRect().top - previewEl.scrollTop;
+}
+
 /** Source line (fractional) at the top of the view. */
 function lineAtScroll(previewEl: HTMLElement, blocks: Block[]): number {
 	const y = previewEl.scrollTop;
@@ -105,6 +222,20 @@ function lineAtScroll(previewEl: HTMLElement, blocks: Block[]): number {
 		if (block.top <= y) current = block;
 		else break;
 	}
+	// Side by side columns overlap: the piece at the top of the view that
+	// comes first in the note.
+	const pieces = piecesIn(current.el, scrollOrigin(previewEl));
+	let shown: Piece | null = null;
+	let below: Piece | null = null;
+	for (const piece of pieces) {
+		if (piece.top <= y && y < piece.bottom) {
+			if (!shown || piece.from < shown.from) shown = piece;
+		} else if (piece.top > y && (!below || piece.top < below.top)) {
+			below = piece;
+		}
+	}
+	if (shown) return lineForY(shown.anchors, y);
+	if (below) return below.from;
 	const span = current.to - current.from + 1;
 	const fraction = current.height > 0 ? Math.min(1, (y - current.top) / current.height) : 0;
 	return current.from + fraction * span;
@@ -112,6 +243,9 @@ function lineAtScroll(previewEl: HTMLElement, blocks: Block[]): number {
 
 /** Scroll offset showing `line` at the top (or centre) of the view. */
 function scrollForLine(previewEl: HTMLElement, blocks: Block[], line: number, center: boolean): number {
+	// The note's start shows its header too (lineAtScroll reports this line
+	// for any position above the first block).
+	if (line <= blocks[0]!.from) return 0;
 	// The block the line starts in, as lineAtScroll picks it: a line in
 	// the last part of a block (past its last line's start) stays in it.
 	let target = blocks[0]!;
@@ -119,11 +253,41 @@ function scrollForLine(previewEl: HTMLElement, blocks: Block[], line: number, ce
 		if (block.from <= line) target = block;
 		else break;
 	}
-	const span = target.to - target.from + 1;
-	const fraction = Math.max(0, Math.min(1, (line - target.from) / span));
-	let y = target.top + fraction * target.height;
+	const piece = piecesIn(target.el, scrollOrigin(previewEl))
+		.find((p) => p.from <= line && line < p.to + 1);
+	let y: number;
+	if (piece) {
+		y = yForLine(piece.anchors, line);
+	} else {
+		const span = target.to - target.from + 1;
+		const fraction = Math.max(0, Math.min(1, (line - target.from) / span));
+		y = target.top + fraction * target.height;
+	}
 	if (center) y -= previewEl.clientHeight / 2;
 	return Math.max(0, y);
+}
+
+/**
+ * The line a view was last scrolled to, while it has not moved since. With
+ * columns side by side, the line read back from the position could be one
+ * of another column at the same height, and the outline then marked the
+ * wrong heading.
+ */
+const appliedLines = new WeakMap<HTMLElement, {line: number; scrollTop: number}>();
+
+function scrollToLine(previewEl: HTMLElement, blocks: Block[], line: number, center: boolean): void {
+	previewEl.scrollTop = scrollForLine(previewEl, blocks, line, center);
+	// A centred line is not the one at the top of the view.
+	if (center) appliedLines.delete(previewEl);
+	else appliedLines.set(previewEl, {line, scrollTop: previewEl.scrollTop});
+}
+
+function appliedLine(previewEl: HTMLElement): number | null {
+	const applied = appliedLines.get(previewEl);
+	if (!applied) return null;
+	if (Math.abs(applied.scrollTop - previewEl.scrollTop) <= 1) return applied.line;
+	appliedLines.delete(previewEl);
+	return null;
 }
 
 /** The column layer of another note is still up while this note's is built. */
@@ -178,7 +342,7 @@ export function applyPendingScroll(previewEl: HTMLElement): boolean {
 	const blocks = activeBlocks(previewEl);
 	if (!blocks) return false;
 	pendingScrolls.delete(previewEl);
-	previewEl.scrollTop = scrollForLine(previewEl, blocks, pending.line, !!pending.options?.center);
+	scrollToLine(previewEl, blocks, pending.line, !!pending.options?.center);
 	return true;
 }
 
@@ -241,7 +405,7 @@ export function installReadingScrollMapping(renderer: unknown): void {
 		// A hidden view (a background tab) has no layout to measure: report
 		// where it was last shown, as Obsidian does for its own sections.
 		if (this.previewEl.clientHeight === 0) return shownLines.get(this.previewEl) ?? blocks[0]!.from;
-		const line = lineAtScroll(this.previewEl, blocks);
+		const line = appliedLine(this.previewEl) ?? lineAtScroll(this.previewEl, blocks);
 		shownLines.set(this.previewEl, line);
 		return line;
 	};
@@ -263,7 +427,7 @@ export function installReadingScrollMapping(renderer: unknown): void {
 			if (this.previewEl.scrollTop === before) this.scrolling = false;
 			return applied;
 		}
-		this.previewEl.scrollTop = scrollForLine(this.previewEl, blocks, line, !!options?.center);
+		scrollToLine(this.previewEl, blocks, line, !!options?.center);
 		return true;
 	};
 }

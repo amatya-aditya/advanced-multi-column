@@ -54,6 +54,15 @@
 			await sleep(1200);
 			return true;
 		},
+		/** One pane showing a note in reading view; resolves once its columns show (false if they never do). */
+		async openReading(path) {
+			await this.layout(path, undefined, "preview");
+			for (let i = 0; i < 25; i++) {
+				if (this.reading("L").active) return true;
+				await sleep(200);
+			}
+			return false;
+		},
 		async open(side, path, mode = "source") {
 			await leafOf(side).openFile(app.vault.getAbstractFileByPath(path), {state: {mode, source: false}});
 			return true;
