@@ -4,6 +4,14 @@ All notable changes to **Advanced Multi Column** are listed here, newest first.
 Versions follow [Semantic Versioning](https://semver.org/). Each version links to its
 [GitHub release](https://github.com/amatya-aditya/advanced-multi-column/releases).
 
+## Unreleased
+
+### Fixed
+- Live Preview: clicking into a column no longer jumps to the top of the column. The text you click stays under the pointer, and the cursor goes where you clicked instead of to the end of the column.
+- An empty task (`- [ ] `) on the last line of a column shows as a checkbox ([#51](https://github.com/amatya-aditya/advanced-multi-column/issues/51)). Columns keep their text exactly as written: the trailing space of a column's last line and the indentation of its first line are no longer removed, also when the block is saved again.
+- Other plugins can read the source of what columns show, as they can in the rest of the note. For example, Codeblock Customizer's line highlighting (`hl:`) now works in columns in Live Preview and Reading view, and in Reading view also outside columns in notes that have columns ([#48](https://github.com/amatya-aditya/advanced-multi-column/issues/48)).
+- Reading view: heading links and the outline land on headings in columns, also when the columns have different heights, and the outline marks the heading you jumped to ([#49](https://github.com/amatya-aditya/advanced-multi-column/issues/49)). Far down a note, the columns no longer move up by the height of the note's title when Obsidian removes the title from the page.
+
 ## [2.6.0](https://github.com/amatya-aditya/advanced-multi-column/releases/tag/2.6.0) - 2026-10-17
 
 ### Added
