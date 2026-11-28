@@ -183,6 +183,11 @@ export interface EmbeddedEditorHandle {
 	editor: InternalMarkdownEditor;
 	containerEl: HTMLElement;
 	setSelection(anchor: number, head?: number): void;
+	/**
+	 * Scroll `scroller` (the note's editor) so the line at `pos` is at
+	 * viewport height `clientY`, once this editor has laid out its text.
+	 */
+	scrollPosTo(pos: number, clientY: number, scroller: HTMLElement): void;
 	focus(): void;
 	destroy(): void;
 }
@@ -350,6 +355,15 @@ export function createEmbeddedEditor(
 					Math.min(anchor, max),
 					Math.min(head ?? anchor, max),
 				),
+			});
+		},
+		scrollPosTo(pos: number, clientY: number, scroller: HTMLElement) {
+			const {cm} = editor;
+			// CodeMirror measures the line first, then scrolls every scrollable
+			// ancestor so it starts `yMargin` below that ancestor's top.
+			const yMargin = clientY - scroller.getBoundingClientRect().top - cm.defaultLineHeight / 2;
+			cm.dispatch({
+				effects: EditorView.scrollIntoView(Math.min(pos, cm.state.doc.length), {y: "start", yMargin: Math.max(0, yMargin)}),
 			});
 		},
 		focus() {

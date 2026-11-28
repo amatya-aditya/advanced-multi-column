@@ -308,6 +308,38 @@ export default [
 		},
 	},
 	{
+		name: "clicking text far down a long column edits it there, without scrolling away",
+		async run(o) {
+			const lines = Array.from({length: 80}, (_, i) => `Left line ${i + 1} of a long column, with words to wrap.`).join("\n\n");
+			await o.call("write", "LongColumn.md", `# Long column\n\nIntro.\n\n%% col-start %%\n%% col-break %%\n${lines}\n%% col-break %%\nShort right column.\n%% col-end %%\n\nTail.\n`);
+			await o.call("layout", "LongColumn.md");
+			await o.sleep(800);
+			for (const n of [40, 75]) {
+				const needle = `Left line ${n} of`;
+				const before = await o.ev(`(async () => {
+					const p = [...${leafEl}.querySelectorAll(".column-preview p")].find((e) => e.textContent.startsWith(${JSON.stringify(needle)}));
+					p.scrollIntoView({block: "center"});
+					await new Promise((r) => setTimeout(r, 500));
+					const r = p.getBoundingClientRect();
+					return {x: Math.round(r.left + 40), y: Math.round(r.top + 10)};
+				})()`);
+				await o.click(before);
+				await o.sleep(800);
+				const after = await o.ev(`(() => {
+					const sel = document.getSelection();
+					const node = sel.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+					const line = node?.closest?.(".amc-embedded-editor .cm-line");
+					const r = line?.getBoundingClientRect();
+					return {caret: line?.textContent.slice(0, 20) ?? null, y: r ? Math.round(r.top + r.height / 2) : null};
+				})()`);
+				assert.ok(after.caret?.startsWith(needle), `the caret is not on the clicked line ${n}: ${after.caret}`);
+				assert.ok(Math.abs(after.y - before.y) < 40, `line ${n} moved from y=${before.y} to y=${after.y}`);
+				await o.key("Escape");
+				await o.sleep(500);
+			}
+		},
+	},
+	{
 		name: "an empty task on a column's last line is a task, and stays one when the block is saved (#51)",
 		async run(o) {
 			await o.call("write", "EmptyTask.md", "# Empty task\n\n%% col-start %%\n%% col-break %%\n- [ ] \n%% col-break %%\nRight\n%% col-end %%\n");

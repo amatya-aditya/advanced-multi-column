@@ -13,6 +13,7 @@ import {
 } from "./embedded-editor";
 import {createPastedImageLink} from "./column-editor";
 import {getInteractionState} from "./interaction-state";
+import {clickAnchor, holdHeight, type ClickAnchor} from "./click-anchor";
 import {rebaseDraft} from "./draft-rebase";
 import {
 	isBlockLanguagePreviewTarget,
@@ -210,6 +211,12 @@ export function wireLivePreviewEdit(config: LiveEditConfig): LiveEditHandle {
 	const owner = {};
 	let active: EmbeddedEditorHandle | null = null;
 	let blurTimer: number | null = null;
+	/** Releases the column's height, held while the editor replaces the rendering. */
+	let releaseHeight: (() => void) | null = null;
+	const stopHoldingHeight = () => {
+		releaseHeight?.();
+		releaseHeight = null;
+	};
 
 	config.hostEl.setAttribute(EDIT_KEY_ATTR, editState.key);
 	const sourcePath = editState.view.state.field(editorInfoField, false)?.file?.path ?? "";
@@ -230,6 +237,7 @@ export function wireLivePreviewEdit(config: LiveEditConfig): LiveEditHandle {
 		const handle = active;
 		if (!handle) return;
 		clearBlurTimer();
+		stopHoldingHeight();
 		active = null;
 		const nextValue = handle.value;
 		handle.destroy();
@@ -291,7 +299,7 @@ export function wireLivePreviewEdit(config: LiveEditConfig): LiveEditHandle {
 		return true;
 	};
 
-	const enterEdit = (restore?: LiveEditRestoreState, restoring = false) => {
+	const enterEdit = (restore?: LiveEditRestoreState, restoring = false, anchor?: ClickAnchor) => {
 		if (active) return;
 
 		const value = restore?.value ?? config.getContent();
@@ -328,6 +336,11 @@ export function wireLivePreviewEdit(config: LiveEditConfig): LiveEditHandle {
 		// detached DOM, and the rebuilt widget re-opens the editor itself.
 		if (!config.hostEl.isConnected) return;
 
+		// Hiding the rendering collapses the column until the editor is laid
+		// out; the note's scroll position would be clamped to that shorter
+		// height (see click-anchor).
+		stopHoldingHeight();
+		releaseHeight = holdHeight(config.hostEl);
 		config.hostEl.classList.add("is-editing");
 
 		const handle = createEmbeddedEditor(config.hostEl, {
@@ -358,6 +371,7 @@ export function wireLivePreviewEdit(config: LiveEditConfig): LiveEditHandle {
 		});
 
 		if (!handle) {
+			stopHoldingHeight();
 			config.hostEl.classList.remove("is-editing");
 			clearEditState();
 			return;
@@ -376,6 +390,7 @@ export function wireLivePreviewEdit(config: LiveEditConfig): LiveEditHandle {
 				// user was still typing here.
 				const focused = blurTimer === null;
 				clearBlurTimer();
+				stopHoldingHeight();
 				config.hostEl.classList.remove("is-editing");
 				const draft = handle.value;
 				const st = getInteractionState(editState.view).activeEdit;
@@ -403,10 +418,22 @@ export function wireLivePreviewEdit(config: LiveEditConfig): LiveEditHandle {
 		holder.load();
 		config.components.push(holder);
 
-		handle.setSelection(
-			restore?.cursorStart ?? value.length,
-			restore?.cursorEnd ?? value.length,
-		);
+		// A click puts the caret on the text clicked, and keeps that text
+		// under the pointer.
+		const clicked = anchor?.offset ?? null;
+		if (clicked !== null) {
+			handle.setSelection(clicked);
+			if (anchor) handle.scrollPosTo(clicked, anchor.clientY, editState.view.scrollDOM);
+		} else {
+			handle.setSelection(
+				restore?.cursorStart ?? value.length,
+				restore?.cursorEnd ?? value.length,
+			);
+		}
+		// Let go of the height once the editor has laid out and scrolled.
+		window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+			if (active === handle) stopHoldingHeight();
+		}));
 		// An editor re-opened after a rebuild while the user was typing in it
 		// takes focus at once: until it does, keys typed into the column go to
 		// the note's own editor.
@@ -473,7 +500,7 @@ export function wireLivePreviewEdit(config: LiveEditConfig): LiveEditHandle {
 		if (isInteractivePreviewTarget(target, config.previewEl)) return;
 		e.preventDefault();
 		e.stopPropagation();
-		enterEdit();
+		enterEdit(undefined, false, clickAnchor(config.previewEl, e, config.getContent()));
 	});
 
 	config.previewEl.addEventListener("dblclick", (e) => {
@@ -482,7 +509,7 @@ export function wireLivePreviewEdit(config: LiveEditConfig): LiveEditHandle {
 		if (!isBlockLanguagePreviewTarget(target, config.previewEl)) return;
 		e.preventDefault();
 		e.stopPropagation();
-		enterEdit();
+		enterEdit(undefined, false, clickAnchor(config.previewEl, e, config.getContent()));
 	});
 
 	return {enterEdit: (restore) => enterEdit(restore)};
