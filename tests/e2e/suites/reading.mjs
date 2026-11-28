@@ -413,4 +413,35 @@ export default [
 			assert.ok(samples.some((s) => s.layer === "Long.md"), "the columns never appeared");
 		},
 	},
+	...["source", "preview"].map((mode) => ({
+		name: `other plugins' post-processors get the source lines of what columns show (#48, ${mode === "preview" ? "reading view" : "live preview"})`,
+		async run(o) {
+			const note = "# Source lines\n\n```js hl:1\nconst outside = 1;\n```\n\n%% col-start %%\n%% col-break %%\nLeft\n\n```csharp hl:1,3\nint a = 1;\n```\n%% col-break %%\n```js hl:2\nconst b = 2;\n```\n%% col-end %%\n";
+			await o.call("write", "SourceLines.md", note);
+			// Stands in for a plugin like Codeblock Customizer, which reads a code block's first line.
+			await o.ev(`(() => {
+				window.__amcSections = [];
+				if (!window.__amcSectionProbe) {
+					window.__amcSectionProbe = true;
+					app.plugins.plugins["advanced-multi-column"].registerMarkdownPostProcessor((el, ctx) => {
+						// Only what the plugin renders: Obsidian's own (hidden) render has the lines anyway.
+						if (!window.__amcSections || !el.closest(".columns-rv-wrapper, .amc-columns-host")) return;
+						for (const code of el.querySelectorAll("pre > code")) {
+							const info = ctx.getSectionInfo(code);
+							window.__amcSections.push(info ? info.text.split("\\n").slice(info.lineStart, info.lineEnd + 1).filter((l) => l.startsWith("\`\`\`") && l.length > 3) : null);
+						}
+					});
+				}
+				return true;
+			})()`);
+			await o.call("layout", "Plain.md");
+			await o.call("layout", "SourceLines.md", undefined, mode);
+			await o.sleep(1500);
+			const seen = await o.ev(`(() => { const s = window.__amcSections; window.__amcSections = null; return s; })()`);
+			const fences = new Set(seen.flat().filter(Boolean));
+			for (const fence of ["```csharp hl:1,3", "```js hl:2"].concat(mode === "preview" ? ["```js hl:1"] : [])) {
+				assert.ok(fences.has(fence), `no post-processor saw ${fence}: ${JSON.stringify(seen)}`);
+			}
+		},
+	})),
 ];

@@ -11,6 +11,7 @@ import {installMarkdownViewHooks} from "./column/view-hooks";
 import {buildRuntimeStyles, RuntimeStyleSheets} from "./column/runtime-styles";
 import {setBulletStyleSink} from "./column/render/better-bullets";
 import {closeActivePopover} from "./column/render/style-context-menu";
+import {registerSectionInfo} from "./column/render/section-source";
 import {collapsePropertiesInOpenNotes, registerDefaultPropertyFolding} from "./properties-fold";
 import {LAYOUT_TEMPLATES, LayoutTemplate} from "./layouts";
 import {MocSync} from "./moc/sync";
@@ -60,6 +61,8 @@ export default class ColumnsPlugin extends Plugin {
 		installMarkdownViewHooks(this);
 		registerColumnEditFlush(this);
 
+		// Source lines for other plugins' post-processors in our renders.
+		registerSectionInfo(this);
 		// Reading view processor (code block fallback)
 		this.cleanupReadingView = registerReadingView(this);
 		this.cleanupPropertyFolding = registerDefaultPropertyFolding(this);

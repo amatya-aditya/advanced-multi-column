@@ -14,6 +14,7 @@ import {wireReadingLinkEvents} from "./render/reading-link-events";
 import {applyColumnStyle, applyContainerStyle, BACKGROUND_CSS, COLOR_CSS, HEADER_BORDER_CSS} from "./core/column-style";
 import {buildSeparatorElement, groupColumns, parseColumnHeader} from "./render/column-renderer";
 import {addFoldControls, refreshHeadingFolds} from "./render/fold";
+import {pieceOfBlock, renderWithSource, type PieceSource} from "./render/section-source";
 import type {ColumnRegion} from "./core/types";
 import type ColumnsPlugin from "../main";
 import {addMarkdownViewHooks, isLoadingFile} from "./view-hooks";
@@ -541,6 +542,22 @@ type RenderTasks = Promise<unknown>[] & {
 	footnotes?: NoteFootnotes | null;
 };
 
+/**
+ * A top-level block of the note a layer shows: the note's text and the
+ * block's place in it. Lets other plugins' post-processors read the source of
+ * what they render (see section-source).
+ */
+interface BlockSource {
+	text: string;
+	from: number;
+	to: number;
+}
+
+function pieceSourceIn(block: BlockSource | null, piece: string): PieceSource | null {
+	if (!block) return null;
+	return pieceOfBlock(() => block.text, block.text.slice(block.from, block.to), () => block.from, piece);
+}
+
 function renderMarkdownInto(
 	plugin: ColumnsPlugin,
 	component: Component,
@@ -548,11 +565,13 @@ function renderMarkdownInto(
 	markdown: string,
 	sourcePath: string,
 	tasks: RenderTasks,
+	block: BlockSource | null,
 ): void {
+	const source = pieceSourceIn(block, markdown);
 	const footnotes = tasks.footnotes;
 	if (!footnotes) {
 		tasks.push(
-			MarkdownRenderer.render(plugin.app, markdown, el, sourcePath, component)
+			renderWithSource(plugin.app, markdown, el, sourcePath, component, source)
 				.then(() => addFoldControls(plugin.app, el)),
 		);
 		return;
@@ -560,7 +579,7 @@ function renderMarkdownInto(
 	// Pieces are located in source order, so do it before rendering starts.
 	const piece = footnotes.locate(markdown);
 	tasks.push(
-		MarkdownRenderer.render(plugin.app, footnotes.prepare(markdown), el, sourcePath, component)
+		renderWithSource(plugin.app, footnotes.prepare(markdown), el, sourcePath, component, source)
 			.then(() => {
 				applyNoteFootnotes(el, footnotes, piece, "reading");
 				addFoldControls(plugin.app, el);
@@ -575,11 +594,12 @@ function renderMarkdownSegment(
 	markdown: string,
 	sourcePath: string,
 	tasks: RenderTasks,
+	block: BlockSource | null,
 ): HTMLElement | null {
 	if (markdown.trim().length === 0) return null;
 
 	const host = parent.createDiv({cls: "columns-rv-segment"});
-	renderMarkdownInto(plugin, component, host, markdown, sourcePath, tasks);
+	renderMarkdownInto(plugin, component, host, markdown, sourcePath, tasks, block);
 	return host;
 }
 
@@ -591,7 +611,7 @@ export async function renderColumnsRegion(
 	sourcePath: string,
 ): Promise<void> {
 	const tasks: RenderTasks = [];
-	buildColumnsRegion(plugin, component, parent, region, sourcePath, 0, tasks);
+	buildColumnsRegion(plugin, component, parent, region, sourcePath, 0, tasks, null);
 	await Promise.all(tasks);
 }
 
@@ -603,6 +623,7 @@ function buildColumnsRegion(
 	sourcePath: string,
 	depth: number,
 	tasks: RenderTasks,
+	block: BlockSource | null,
 ): void {
 	if (depth > 8) return;
 
@@ -703,7 +724,7 @@ function buildColumnsRegion(
 
 			if (colContent.trim().length > 0) {
 				buildColumnContent(
-					plugin, component, previewEl, colContent, sourcePath, depth + 1, tasks,
+					plugin, component, previewEl, colContent, sourcePath, depth + 1, tasks, block,
 				);
 			}
 		}
@@ -719,10 +740,11 @@ function buildColumnContent(
 	sourcePath: string,
 	depth: number,
 	tasks: RenderTasks,
+	block: BlockSource | null,
 ): void {
 	const nested = depth > 8 ? [] : findColumnRegions(content);
 	if (nested.length === 0) {
-		renderMarkdownInto(plugin, component, parent, content, sourcePath, tasks);
+		renderMarkdownInto(plugin, component, parent, content, sourcePath, tasks, block);
 		return;
 	}
 
@@ -731,15 +753,15 @@ function buildColumnContent(
 	for (const region of sorted) {
 		if (region.from > cursor) {
 			const text = trimBlankLines(content.slice(cursor, region.from));
-			if (text) renderMarkdownInto(plugin, component, parent.createDiv(), text, sourcePath, tasks);
+			if (text) renderMarkdownInto(plugin, component, parent.createDiv(), text, sourcePath, tasks, block);
 		}
-		buildColumnsRegion(plugin, component, parent, region, sourcePath, depth, tasks);
+		buildColumnsRegion(plugin, component, parent, region, sourcePath, depth, tasks, block);
 		cursor = region.to;
 	}
 
 	if (cursor < content.length) {
 		const text = trimBlankLines(content.slice(cursor));
-		if (text) renderMarkdownInto(plugin, component, parent.createDiv(), text, sourcePath, tasks);
+		if (text) renderMarkdownInto(plugin, component, parent.createDiv(), text, sourcePath, tasks, block);
 	}
 }
 
@@ -854,23 +876,26 @@ async function buildWrapper(
 		tagSourceLines(el, from, to);
 		blocks.push({key, el, component: owner});
 	};
-	const addText = (markdown: string, from: number, to: number): void => {
+	const addText = (from: number, to: number, lastLine: number): void => {
+		const markdown = text.slice(from, to);
 		if (markdown.trim().length === 0) return;
-		addBlock("text", markdown, from, to, (owner, parent) =>
-			renderMarkdownSegment(plugin, owner, parent, markdown, sourcePath, tasks));
+		const block = {text, from, to};
+		addBlock("text", markdown, lineOf(from), lastLine, (owner, parent) =>
+			renderMarkdownSegment(plugin, owner, parent, markdown, sourcePath, tasks, block));
 	};
 
 	let cursor = getFrontmatterEnd(text);
 	for (const region of regions) {
-		addText(text.slice(cursor, region.from), lineOf(cursor), lineOf(Math.max(cursor, region.from - 1)));
+		addText(cursor, region.from, lineOf(Math.max(cursor, region.from - 1)));
+		const block = {text, from: region.from, to: region.to};
 		addBlock("columns", text.slice(region.from, region.to), region.lineStart, region.lineEnd, (owner, parent) => {
-			buildColumnsRegion(plugin, owner, parent, region, sourcePath, 0, tasks);
+			buildColumnsRegion(plugin, owner, parent, region, sourcePath, 0, tasks, block);
 			const container = parent.lastElementChild;
 			return container instanceof HTMLElement ? container : null;
 		});
 		cursor = region.to;
 	}
-	addText(text.slice(cursor), lineOf(cursor), lineOf(text.length));
+	addText(cursor, text.length, lineOf(text.length));
 	// Each piece above was rendered on its own, so the note's footnote list
 	// is built here, as Obsidian does at the end of a note.
 	if (tasks.footnotes) {
