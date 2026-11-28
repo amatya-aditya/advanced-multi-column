@@ -1,6 +1,6 @@
 import {EditorView} from "@codemirror/view";
 import {Component, MarkdownRenderer, Scope, setIcon} from "obsidian";
-import {findColumnRegions, serializeColumns} from "../core/parser";
+import {findColumnRegions, serializeColumns, trimBlankLines} from "../core/parser";
 import {getPluginInstance} from "../core/plugin-ref";
 import {ColumnEditorSuggest, SlashCommandSuggest} from "../editor/editor-suggest";
 import {ThirdPartySuggestBridge} from "../editor/third-party-suggest";
@@ -42,7 +42,7 @@ export function parseColumnHeader(content: string): {type: string; title: string
 		if (trimmed.length === 0) continue;
 		const match = trimmed.match(HEADER_RE);
 		if (!match) return null;
-		const rest = [...lines.slice(0, i), ...lines.slice(i + 1)].join("\n").trim();
+		const rest = trimBlankLines([...lines.slice(0, i), ...lines.slice(i + 1)].join("\n"));
 		return {type: match[1]!, title: match[2]!.trim(), restContent: rest};
 	}
 	return null;
@@ -1006,7 +1006,7 @@ function renderEditableTextSegment(
 function spliceTextSegment(content: string, from: number, to: number, text: string): string {
 	const before = content.slice(0, from).replace(/\s+$/, "");
 	const after = content.slice(to).replace(/^\s*\n/, "");
-	const middle = text.replace(/^\n+|\s+$/g, "");
+	const middle = trimBlankLines(text);
 	return [before, middle, after].filter((part) => part.length > 0).join("\n\n");
 }
 

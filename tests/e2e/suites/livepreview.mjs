@@ -307,4 +307,38 @@ export default [
 			assert.equal(builds, 0);
 		},
 	},
+	{
+		name: "an empty task on a column's last line is a task, and stays one when the block is saved (#51)",
+		async run(o) {
+			await o.call("write", "EmptyTask.md", "# Empty task\n\n%% col-start %%\n%% col-break %%\n- [ ] \n%% col-break %%\nRight\n%% col-end %%\n");
+			const boxes = async (mode) => {
+				if (mode === "preview") assert.ok(await o.call("openReading", "EmptyTask.md"), "the note's columns did not show");
+				else await o.call("layout", "EmptyTask.md", undefined, mode);
+				const root = mode === "source" ? ".amc-columns-host" : ".columns-rv-wrapper";
+				let counts = [];
+				for (let i = 0; i < 20; i++) {
+					await o.sleep(200);
+					counts = await o.ev(`[...${leafEl}.querySelectorAll(${JSON.stringify(root + " .column-item")})].map((c) => c.querySelectorAll("input.task-list-item-checkbox").length)`);
+					if (counts.length === 2 && counts[0] === 1) break;
+				}
+				return counts;
+			};
+			assert.deepEqual(await boxes("source"), [1, 0], "live preview");
+			assert.deepEqual(await boxes("preview"), [1, 0], "reading view");
+			// Editing the other column writes the whole block again.
+			await o.call("layout", "EmptyTask.md");
+			await o.click(await o.call("columnPoint", "L", 1));
+			await o.sleep(600);
+			assert.ok(await o.call("focusInColumnEditor", "L"), "the column editor did not open");
+			await o.type("Edited ");
+			await o.key("Escape");
+			let text = "";
+			for (let i = 0; i < 30 && !text.includes("Edited"); i++) {
+				await o.sleep(200);
+				text = await o.call("read", "EmptyTask.md");
+			}
+			assert.ok(text.includes("Edited"), `the edit was not saved: ${JSON.stringify(text)}`);
+			assert.ok(/^- \[ \] $/m.test(text), `the task lost its trailing space: ${JSON.stringify(text)}`);
+		},
+	},
 ];

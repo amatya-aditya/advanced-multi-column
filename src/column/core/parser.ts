@@ -2,6 +2,18 @@ const START_RE = /^%%\s*col-start(?:\s*:(.*?))?\s*%%$/;
 const BREAK_RE = /^%%\s*col-break(?:\s*:(.*?))?\s*%%$/;
 const END_RE = /^%%\s*col-end\s*%%$/;
 
+/**
+ * Remove the blank lines before and after `text`, and nothing else. A column
+ * is the text between its markers as written: `String.trim()` also took the
+ * indentation of its first line and the trailing spaces of its last line, so
+ * a last line `- [ ] ` became `- [ ]`, which is not a task, and the next
+ * rewrite of the block saved that into the note.
+ */
+export function trimBlankLines(text: string): string {
+	if (text.trim().length === 0) return "";
+	return text.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/(?:\r?\n[ \t]*)+$/, "");
+}
+
 /** Whether a line is one of this plugin's column markers (start, break or end). */
 export function isColumnMarkerLine(line: string): boolean {
 	const trimmed = line.trim();
@@ -423,7 +435,7 @@ export function findColumnRegions(doc: string): ColumnRegion[] {
 							from: regionStartOffset,
 							to: offset + line.length,
 							columns: clampedColumns.map((column) => ({
-								content: column.lines.join("\n").trim(),
+								content: trimBlankLines(column.lines.join("\n")),
 								widthPercent: column.width,
 								style: column.style,
 								...(column.stacked && column.stacked > 0 ? {stacked: column.stacked} : {}),
