@@ -4,7 +4,7 @@ All notable changes to **Advanced Multi Column** are listed here, newest first.
 Versions follow [Semantic Versioning](https://semver.org/). Each version links to its
 [GitHub release](https://github.com/amatya-aditya/advanced-multi-column/releases).
 
-## Unreleased
+## [2.6.1](https://github.com/amatya-aditya/advanced-multi-column/releases/tag/2.6.1) - 2026-11-28
 
 ### Fixed
 - Live Preview: clicking into a column no longer jumps to the top of the column. The text you click stays under the pointer, and the cursor goes where you clicked instead of to the end of the column.
