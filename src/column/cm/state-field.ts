@@ -5,6 +5,7 @@ import {findColumnRegions} from "../core/parser";
 import {getPluginInstance} from "../core/plugin-ref";
 import {getInteractionState} from "../editor/interaction-state";
 import {ColumnWidget} from "./widget";
+import {columnLineIndent} from "./line-indent";
 
 /**
  * Forces every column widget to rebuild, e.g. after a settings change that
@@ -246,4 +247,5 @@ export const columnDecorations = [
 	columnDecorationField,
 	atomicColumns,
 	interactionPositionTracker,
+	columnLineIndent,
 ];

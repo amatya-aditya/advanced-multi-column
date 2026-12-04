@@ -386,6 +386,69 @@ export default [
 		},
 	},
 	{
+		name: "a column block is indented like the lines of its heading section (#54)",
+		async run(o) {
+			await o.call("write", "Indented.md", "# Top\n\nIntro.\n\n## Options\n\nSome options.\n\n### Update\n\nUnder the third level.\n\n%% col-start %%\n%% col-break %%\nLeft\n%% col-break %%\nRight\n%% col-end %%\n\nAfter the first block.\n\n#### Deeper\n%% col-start %%\n%% col-break %%\nLeft\n%% col-break %%\nRight\n%% col-end %%\nUnder the fourth level.\n");
+			await o.call("layout", "Indented.md");
+			await o.sleep(800);
+			const measure = () => o.ev(`(() => {
+				const rect = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; };
+				const lines = [...${leafEl}.querySelectorAll(".cm-line")];
+				const line = (text) => rect(lines.find((l) => l.textContent === text));
+				return {hosts: [...${leafEl}.querySelectorAll(".cm-content > .amc-columns-host")].map(rect), after: line("After the first block."), under: line("Under the fourth level.")};
+			})()`);
+			const base = await measure();
+			// What Heading Level Indent does to lines: an inline left and width,
+			// 30px per level, a heading at its parent's level. Classes come from
+			// the editor, as the page has no module loader.
+			await o.ev(`(() => {
+				const cm = ${viewExpr}.editor.cm;
+				const EditorView = cm.constructor;
+				const StateEffect = EditorView.scrollIntoView(0).constructor;
+				let Decoration = null;
+				for (const set of cm.state.facet(EditorView.decorations)) {
+					const value = typeof set === "function" ? null : set.iter().value;
+					if (!value) continue;
+					for (let c = value.constructor; c && !Decoration; c = Object.getPrototypeOf(c)) if (typeof c.line === "function") Decoration = c;
+					if (Decoration) break;
+				}
+				window.__amcIndent = true;
+				const indent = EditorView.decorations.of((view) => {
+					if (!window.__amcIndent) return Decoration.none;
+					const width = view.contentDOM.clientWidth;
+					const ranges = [];
+					let level = 0;
+					for (let n = 1; n <= view.state.doc.lines; n++) {
+						const line = view.state.doc.line(n);
+						const heading = /^(#{1,6}) /.exec(line.text);
+						if (heading) level = heading[1].length;
+						const left = 30 * (heading ? level - 1 : level);
+						if (left > 0) ranges.push(Decoration.line({attributes: {style: "left:" + left + "px;width:" + (width - left) + "px;"}}).range(line.from));
+					}
+					return Decoration.set(ranges);
+				});
+				window.__amcIndentRefresh = () => cm.dispatch({effects: StateEffect.define().of(null)});
+				cm.dispatch({effects: StateEffect.appendConfig.of(indent)});
+			})()`);
+			try {
+				await o.sleep(600);
+				const on = await measure();
+				assert.equal(on.hosts.length, 2);
+				assert.ok(on.after[0] > base.after[0] + 50, `the lines are not indented: ${JSON.stringify(on)}`);
+				assert.deepEqual(on.hosts[0], on.after, `the block under the third level is not lined up with its lines: ${JSON.stringify(on)}`);
+				// Right after a heading, the block takes the indent of the line below it.
+				assert.deepEqual(on.hosts[1], on.under, `the block under the fourth level is not lined up with its lines: ${JSON.stringify(on)}`);
+
+				await o.ev("window.__amcIndent = false; window.__amcIndentRefresh()");
+				await o.sleep(600);
+				const off = await measure();
+				assert.deepEqual(off.hosts, base.hosts, `the blocks kept an indent: ${JSON.stringify({base, off})}`);
+			} finally {
+				await o.ev("window.__amcIndent = false; window.__amcIndentRefresh?.()");
+			}
+		},
+	},
+	{
 		name: "an empty task on a column's last line is a task, and stays one when the block is saved (#51)",
 		async run(o) {
 			await o.call("write", "EmptyTask.md", "# Empty task\n\n%% col-start %%\n%% col-break %%\n- [ ] \n%% col-break %%\nRight\n%% col-end %%\n");
