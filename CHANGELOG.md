@@ -4,6 +4,12 @@ All notable changes to **Advanced Multi Column** are listed here, newest first.
 Versions follow [Semantic Versioning](https://semver.org/). Each version links to its
 [GitHub release](https://github.com/amatya-aditya/advanced-multi-column/releases).
 
+## Unreleased
+
+### Fixed
+- Live Preview: clicking into a column no longer scrolls the note when the bottom of the column block is below the window ([#56](https://github.com/amatya-aditya/advanced-multi-column/issues/56)). Before, in short columns, the column's top moved to the top of the window. The text you click now stays under the pointer.
+- Live Preview: with a plugin that indents content under headings, such as Heading Level Indent, column blocks are indented like the rest of their section ([#54](https://github.com/amatya-aditya/advanced-multi-column/issues/54)). Before, they stayed at full width.
+
 ## [2.6.1](https://github.com/amatya-aditya/advanced-multi-column/releases/tag/2.6.1) - 2026-11-28
 
 ### Fixed
