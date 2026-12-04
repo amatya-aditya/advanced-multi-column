@@ -145,6 +145,14 @@
 	display: flow-root;
 }
 
+/* Live preview: indented like the lines around it by a heading-indent plugin
+   (see cm/line-indent). */
+.amc-columns-host.amc-line-indent {
+	position: relative;
+	left: var(--amc-line-indent-left);
+	width: var(--amc-line-indent-width, calc(100% - var(--amc-line-indent-left)));
+}
+
 .columns-container {
 	/* Space between columns stacked on top of each other. */
 	--amc-stack-gap: 8px;

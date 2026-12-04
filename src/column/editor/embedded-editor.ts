@@ -184,7 +184,7 @@ export interface EmbeddedEditorHandle {
 	containerEl: HTMLElement;
 	setSelection(anchor: number, head?: number): void;
 	/**
-	 * Scroll `scroller` (the note's editor) so the line at `pos` is at
+	 * Scroll `scroller` (the note's editor) so the text at `pos` is at
 	 * viewport height `clientY`, once this editor has laid out its text.
 	 */
 	scrollPosTo(pos: number, clientY: number, scroller: HTMLElement): void;
@@ -359,12 +359,34 @@ export function createEmbeddedEditor(
 		},
 		scrollPosTo(pos: number, clientY: number, scroller: HTMLElement) {
 			const {cm} = editor;
-			// CodeMirror measures the line first, then scrolls every scrollable
-			// ancestor so it starts `yMargin` below that ancestor's top.
-			const yMargin = clientY - scroller.getBoundingClientRect().top - cm.defaultLineHeight / 2;
-			cm.dispatch({
-				effects: EditorView.scrollIntoView(Math.min(pos, cm.state.doc.length), {y: "start", yMargin: Math.max(0, yMargin)}),
+			const at = Math.min(pos, cm.state.doc.length);
+			// Not EditorView.scrollIntoView with a yMargin: CodeMirror caps the
+			// margin at this editor's own height, so in a short column the line
+			// landed at a fixed height instead of under the pointer (#56).
+			// Measure the text once laid out and move the note by the difference.
+			// A line outside the rendered part is placed from its estimated
+			// height, then measured again once it is drawn.
+			//
+			// Loading the text (editor.set) also asks CodeMirror to scroll, which
+			// brought the column's top into view. Only the last request is kept,
+			// so replace it with one that is already met once the text is under
+			// the pointer; CodeMirror runs it after the measuring below.
+			cm.dispatch({effects: EditorView.scrollIntoView(at, {y: "nearest", yMargin: 0})});
+			const align = (tries: number) => cm.requestMeasure({
+				read: (view) => {
+					const rect = view.coordsAtPos(at);
+					if (rect) return {mid: (rect.top + rect.bottom) / 2, exact: true};
+					const block = view.lineBlockAt(at);
+					return {mid: view.documentTop + block.top + block.height / 2, exact: false};
+				},
+				write: ({mid, exact}) => {
+					if (destroyed || !scroller.isConnected) return;
+					const delta = mid - clientY;
+					if (Math.abs(delta) >= 1) scroller.scrollTop += delta;
+					if ((!exact || Math.abs(delta) >= 1) && tries > 1) align(tries - 1);
+				},
 			});
+			align(3);
 		},
 		focus() {
 			editor.cm.focus();

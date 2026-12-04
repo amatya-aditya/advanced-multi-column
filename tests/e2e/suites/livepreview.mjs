@@ -340,6 +340,115 @@ export default [
 		},
 	},
 	{
+		name: "clicking into short columns partly off-screen keeps the text under the pointer (#56)",
+		async run(o) {
+			const para = (label, n) => Array.from({length: n}, (_, i) => `${label} ${i + 1}.`).join("\n\n");
+			const col = (c) => Array.from({length: 4}, (_, i) => `Col${c} line ${i + 1} with some words.`).join("\n\n");
+			await o.call("write", "ShortColumns.md", `# Short columns\n\n${para("Intro paragraph", 40)}\n\n%% col-start %%\n%% col-break:b:primary %%\n${col(1)}\n%% col-break:b:primary %%\n${col(2)}\n%% col-break:b:primary %%\n${col(3)}\n%% col-end %%\n\n${para("Tail paragraph", 40)}\n`);
+			await o.call("layout", "ShortColumns.md");
+			await o.sleep(800);
+			// The block's bottom below the window (the margin CodeMirror capped
+			// at the column editor's height), then its top above it (the scroll
+			// Obsidian asks for when the editor loads its text).
+			for (const [place, c, n] of [["bottom", 1, 4], ["bottom", 3, 1], ["top", 2, 4]]) {
+				const needle = `Col${c} line ${n} with`;
+				const before = await o.ev(`(async () => {
+					const view = ${viewExpr};
+					const lines = view.editor.getValue().split(String.fromCharCode(10));
+					const at = {line: lines.findIndex((l) => l.startsWith("%% col-start")), ch: 0};
+					view.editor.scrollIntoView({from: at, to: at}, true);
+					await new Promise((r) => setTimeout(r, 500));
+					const scroller = ${leafEl}.querySelector(".cm-scroller");
+					const s = scroller.getBoundingClientRect();
+					const top = ${leafEl}.querySelector(".columns-container").getBoundingClientRect().top;
+					scroller.scrollTop += ${JSON.stringify(place)} === "bottom" ? top - (s.bottom - 250) : top - s.top + 200;
+					await new Promise((r) => setTimeout(r, 500));
+					const p = [...${leafEl}.querySelectorAll(".column-preview p")].find((e) => e.textContent.startsWith(${JSON.stringify(needle)}));
+					const r = p.getBoundingClientRect();
+					return {x: Math.round(r.left + 30), y: Math.round(r.top + r.height / 2), scrollTop: scroller.scrollTop};
+				})()`);
+				await o.click(before);
+				await o.sleep(800);
+				const after = await o.ev(`(() => {
+					const sel = document.getSelection();
+					const node = sel.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+					const line = node?.closest?.(".amc-embedded-editor .cm-line");
+					const r = line?.getBoundingClientRect();
+					return {caret: line?.textContent.slice(0, 20) ?? null, y: r ? Math.round(r.top + r.height / 2) : null, scrollTop: ${leafEl}.querySelector(".cm-scroller").scrollTop};
+				})()`);
+				const where = `${place} off-screen, column ${c} line ${n}`;
+				assert.ok(after.caret?.startsWith(needle), `${where}: the caret is not on the clicked line: ${after.caret}`);
+				assert.ok(Math.abs(after.y - before.y) < 30, `${where}: the line moved from y=${before.y} to y=${after.y}`);
+				assert.ok(Math.abs(after.scrollTop - before.scrollTop) < 30, `${where}: the note scrolled from ${before.scrollTop} to ${after.scrollTop}`);
+				await o.key("Escape");
+				await o.sleep(500);
+			}
+		},
+	},
+	{
+		name: "a column block is indented like the lines of its heading section (#54)",
+		async run(o) {
+			await o.call("write", "Indented.md", "# Top\n\nIntro.\n\n## Options\n\nSome options.\n\n### Update\n\nUnder the third level.\n\n%% col-start %%\n%% col-break %%\nLeft\n%% col-break %%\nRight\n%% col-end %%\n\nAfter the first block.\n\n#### Deeper\n%% col-start %%\n%% col-break %%\nLeft\n%% col-break %%\nRight\n%% col-end %%\nUnder the fourth level.\n");
+			await o.call("layout", "Indented.md");
+			await o.sleep(800);
+			const measure = () => o.ev(`(() => {
+				const rect = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right)]; };
+				const lines = [...${leafEl}.querySelectorAll(".cm-line")];
+				const line = (text) => rect(lines.find((l) => l.textContent === text));
+				return {hosts: [...${leafEl}.querySelectorAll(".cm-content > .amc-columns-host")].map(rect), after: line("After the first block."), under: line("Under the fourth level.")};
+			})()`);
+			const base = await measure();
+			// What Heading Level Indent does to lines: an inline left and width,
+			// 30px per level, a heading at its parent's level. Classes come from
+			// the editor, as the page has no module loader.
+			await o.ev(`(() => {
+				const cm = ${viewExpr}.editor.cm;
+				const EditorView = cm.constructor;
+				const StateEffect = EditorView.scrollIntoView(0).constructor;
+				let Decoration = null;
+				for (const set of cm.state.facet(EditorView.decorations)) {
+					const value = typeof set === "function" ? null : set.iter().value;
+					if (!value) continue;
+					for (let c = value.constructor; c && !Decoration; c = Object.getPrototypeOf(c)) if (typeof c.line === "function") Decoration = c;
+					if (Decoration) break;
+				}
+				window.__amcIndent = true;
+				const indent = EditorView.decorations.of((view) => {
+					if (!window.__amcIndent) return Decoration.none;
+					const width = view.contentDOM.clientWidth;
+					const ranges = [];
+					let level = 0;
+					for (let n = 1; n <= view.state.doc.lines; n++) {
+						const line = view.state.doc.line(n);
+						const heading = /^(#{1,6}) /.exec(line.text);
+						if (heading) level = heading[1].length;
+						const left = 30 * (heading ? level - 1 : level);
+						if (left > 0) ranges.push(Decoration.line({attributes: {style: "left:" + left + "px;width:" + (width - left) + "px;"}}).range(line.from));
+					}
+					return Decoration.set(ranges);
+				});
+				window.__amcIndentRefresh = () => cm.dispatch({effects: StateEffect.define().of(null)});
+				cm.dispatch({effects: StateEffect.appendConfig.of(indent)});
+			})()`);
+			try {
+				await o.sleep(600);
+				const on = await measure();
+				assert.equal(on.hosts.length, 2);
+				assert.ok(on.after[0] > base.after[0] + 50, `the lines are not indented: ${JSON.stringify(on)}`);
+				assert.deepEqual(on.hosts[0], on.after, `the block under the third level is not lined up with its lines: ${JSON.stringify(on)}`);
+				// Right after a heading, the block takes the indent of the line below it.
+				assert.deepEqual(on.hosts[1], on.under, `the block under the fourth level is not lined up with its lines: ${JSON.stringify(on)}`);
+
+				await o.ev("window.__amcIndent = false; window.__amcIndentRefresh()");
+				await o.sleep(600);
+				const off = await measure();
+				assert.deepEqual(off.hosts, base.hosts, `the blocks kept an indent: ${JSON.stringify({base, off})}`);
+			} finally {
+				await o.ev("window.__amcIndent = false; window.__amcIndentRefresh?.()");
+			}
+		},
+	},
+	{
 		name: "an empty task on a column's last line is a task, and stays one when the block is saved (#51)",
 		async run(o) {
 			await o.call("write", "EmptyTask.md", "# Empty task\n\n%% col-start %%\n%% col-break %%\n- [ ] \n%% col-break %%\nRight\n%% col-end %%\n");
