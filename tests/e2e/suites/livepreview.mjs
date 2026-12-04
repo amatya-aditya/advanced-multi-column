@@ -340,6 +340,52 @@ export default [
 		},
 	},
 	{
+		name: "clicking into short columns partly off-screen keeps the text under the pointer (#56)",
+		async run(o) {
+			const para = (label, n) => Array.from({length: n}, (_, i) => `${label} ${i + 1}.`).join("\n\n");
+			const col = (c) => Array.from({length: 4}, (_, i) => `Col${c} line ${i + 1} with some words.`).join("\n\n");
+			await o.call("write", "ShortColumns.md", `# Short columns\n\n${para("Intro paragraph", 40)}\n\n%% col-start %%\n%% col-break:b:primary %%\n${col(1)}\n%% col-break:b:primary %%\n${col(2)}\n%% col-break:b:primary %%\n${col(3)}\n%% col-end %%\n\n${para("Tail paragraph", 40)}\n`);
+			await o.call("layout", "ShortColumns.md");
+			await o.sleep(800);
+			// The block's bottom below the window (the margin CodeMirror capped
+			// at the column editor's height), then its top above it (the scroll
+			// Obsidian asks for when the editor loads its text).
+			for (const [place, c, n] of [["bottom", 1, 4], ["bottom", 3, 1], ["top", 2, 4]]) {
+				const needle = `Col${c} line ${n} with`;
+				const before = await o.ev(`(async () => {
+					const view = ${viewExpr};
+					const lines = view.editor.getValue().split(String.fromCharCode(10));
+					const at = {line: lines.findIndex((l) => l.startsWith("%% col-start")), ch: 0};
+					view.editor.scrollIntoView({from: at, to: at}, true);
+					await new Promise((r) => setTimeout(r, 500));
+					const scroller = ${leafEl}.querySelector(".cm-scroller");
+					const s = scroller.getBoundingClientRect();
+					const top = ${leafEl}.querySelector(".columns-container").getBoundingClientRect().top;
+					scroller.scrollTop += ${JSON.stringify(place)} === "bottom" ? top - (s.bottom - 250) : top - s.top + 200;
+					await new Promise((r) => setTimeout(r, 500));
+					const p = [...${leafEl}.querySelectorAll(".column-preview p")].find((e) => e.textContent.startsWith(${JSON.stringify(needle)}));
+					const r = p.getBoundingClientRect();
+					return {x: Math.round(r.left + 30), y: Math.round(r.top + r.height / 2), scrollTop: scroller.scrollTop};
+				})()`);
+				await o.click(before);
+				await o.sleep(800);
+				const after = await o.ev(`(() => {
+					const sel = document.getSelection();
+					const node = sel.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+					const line = node?.closest?.(".amc-embedded-editor .cm-line");
+					const r = line?.getBoundingClientRect();
+					return {caret: line?.textContent.slice(0, 20) ?? null, y: r ? Math.round(r.top + r.height / 2) : null, scrollTop: ${leafEl}.querySelector(".cm-scroller").scrollTop};
+				})()`);
+				const where = `${place} off-screen, column ${c} line ${n}`;
+				assert.ok(after.caret?.startsWith(needle), `${where}: the caret is not on the clicked line: ${after.caret}`);
+				assert.ok(Math.abs(after.y - before.y) < 30, `${where}: the line moved from y=${before.y} to y=${after.y}`);
+				assert.ok(Math.abs(after.scrollTop - before.scrollTop) < 30, `${where}: the note scrolled from ${before.scrollTop} to ${after.scrollTop}`);
+				await o.key("Escape");
+				await o.sleep(500);
+			}
+		},
+	},
+	{
 		name: "an empty task on a column's last line is a task, and stays one when the block is saved (#51)",
 		async run(o) {
 			await o.call("write", "EmptyTask.md", "# Empty task\n\n%% col-start %%\n%% col-break %%\n- [ ] \n%% col-break %%\nRight\n%% col-end %%\n");
