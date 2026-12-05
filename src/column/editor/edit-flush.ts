@@ -6,7 +6,7 @@ import {EDIT_KEY_ATTR, FORCE_COMMIT_EVENT} from "./live-edit";
  * Commit the open column editors of a view into its note. Commits go straight
  * into the view's editor, synchronously. Returns whether any were open.
  */
-function commitOpenColumnEditors(view: MarkdownView): boolean {
+export function commitOpenColumnEditors(view: MarkdownView): boolean {
 	const open = view.containerEl.querySelectorAll(`[${EDIT_KEY_ATTR}].is-editing`);
 	if (open.length === 0) return false;
 	open.forEach((el) => el.dispatchEvent(new CustomEvent(FORCE_COMMIT_EVENT)));

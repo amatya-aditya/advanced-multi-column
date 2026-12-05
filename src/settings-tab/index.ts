@@ -73,7 +73,7 @@ export class ColumnsSettingTab extends PluginSettingTab {
 								type: "group",
 								heading: "Right-click menu",
 								items: [
-									{name: "Show in right-click menu", desc: "Add the plugin's insert items to the editor's right-click menu. They are also in the command palette.", aliases: ["context menu"], control: {type: "toggle", key: "showInEditorMenu"}},
+									{name: "Show in right-click menu", desc: "Add the plugin's items to the editor's right-click menu. They are also in the command palette.", aliases: ["context menu"], control: {type: "toggle", key: "showInEditorMenu"}},
 									...EDITOR_MENU_ITEMS.map((item) => ({
 										name: item.name,
 										aliases: ["context menu"],
