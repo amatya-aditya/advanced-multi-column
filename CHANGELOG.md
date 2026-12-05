@@ -4,7 +4,7 @@ All notable changes to **Advanced Multi Column** are listed here, newest first.
 Versions follow [Semantic Versioning](https://semver.org/). Each version links to its
 [GitHub release](https://github.com/amatya-aditya/advanced-multi-column/releases).
 
-## Unreleased
+## [2.6.3](https://github.com/amatya-aditya/advanced-multi-column/releases/tag/2.6.3) - 2026-12-04
 
 ### Added
 - Remove the column markers from a single note: run **Remove column markers from this note** from the command palette, or right-click in the editor and select **Remove column markers from note**. The note's text stays, in the same order. A short confirmation shows how many markers will be removed, with no phrase to type. In the editor the change can be undone. The menu item can be hidden under **Settings → Advanced Multi Column → Display**, in the **Right-click menu** group.
