@@ -182,12 +182,11 @@ export interface EmbeddedEditorHandle {
 	readonly value: string;
 	editor: InternalMarkdownEditor;
 	containerEl: HTMLElement;
-	setSelection(anchor: number, head?: number): void;
 	/**
-	 * Scroll `scroller` (the note's editor) so the text at `pos` is at
-	 * viewport height `clientY`, once this editor has laid out its text.
+	 * Put the cursor at `anchor`..`head`. The note scrolls only if the cursor
+	 * would be outside the window.
 	 */
-	scrollPosTo(pos: number, clientY: number, scroller: HTMLElement): void;
+	setSelection(anchor: number, head?: number): void;
 	focus(): void;
 	destroy(): void;
 }
@@ -349,44 +348,23 @@ export function createEmbeddedEditor(
 			return editor.cm.state.doc.toString();
 		},
 		setSelection(anchor: number, head?: number) {
-			const max = editor.cm.state.doc.length;
-			editor.cm.dispatch({
-				selection: EditorSelection.range(
-					Math.min(anchor, max),
-					Math.min(head ?? anchor, max),
-				),
-			});
-		},
-		scrollPosTo(pos: number, clientY: number, scroller: HTMLElement) {
 			const {cm} = editor;
-			const at = Math.min(pos, cm.state.doc.length);
-			// Not EditorView.scrollIntoView with a yMargin: CodeMirror caps the
-			// margin at this editor's own height, so in a short column the line
-			// landed at a fixed height instead of under the pointer (#56).
-			// Measure the text once laid out and move the note by the difference.
-			// A line outside the rendered part is placed from its estimated
-			// height, then measured again once it is drawn.
+			const max = cm.state.doc.length;
+			const selection = EditorSelection.range(Math.min(anchor, max), Math.min(head ?? anchor, max));
+			// Opening a column's editor never moves the note by itself: the
+			// rendering and the editor lay the text out differently (a blank
+			// line is a full line here, lines wrap at another width, the cursor
+			// line shows its syntax), so no point in the editor can be lined up
+			// with the rendering (#58). The note only scrolls when the cursor
+			// would be outside the window.
 			//
-			// Loading the text (editor.set) also asks CodeMirror to scroll, which
-			// brought the column's top into view. Only the last request is kept,
-			// so replace it with one that is already met once the text is under
-			// the pointer; CodeMirror runs it after the measuring below.
-			cm.dispatch({effects: EditorView.scrollIntoView(at, {y: "nearest", yMargin: 0})});
-			const align = (tries: number) => cm.requestMeasure({
-				read: (view) => {
-					const rect = view.coordsAtPos(at);
-					if (rect) return {mid: (rect.top + rect.bottom) / 2, exact: true};
-					const block = view.lineBlockAt(at);
-					return {mid: view.documentTop + block.top + block.height / 2, exact: false};
-				},
-				write: ({mid, exact}) => {
-					if (destroyed || !scroller.isConnected) return;
-					const delta = mid - clientY;
-					if (Math.abs(delta) >= 1) scroller.scrollTop += delta;
-					if ((!exact || Math.abs(delta) >= 1) && tries > 1) align(tries - 1);
-				},
+			// Loading the text (editor.set) also asks CodeMirror to scroll, to
+			// the column's top (#56). Only the last request is kept, so this one
+			// replaces it.
+			cm.dispatch({
+				selection,
+				effects: EditorView.scrollIntoView(selection, {y: "nearest", yMargin: 0}),
 			});
-			align(3);
 		},
 		focus() {
 			editor.cm.focus();

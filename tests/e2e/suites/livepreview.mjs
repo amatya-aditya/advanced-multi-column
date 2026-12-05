@@ -13,6 +13,32 @@ const noteCursorLine = (o) => o.ev(`(() => {
 	return v.editor.getLine(v.editor.getCursor().line);
 })()`);
 
+/** The focused column editor's caret line and caret box, the note's window, and how far the note is scrolled. */
+const columnCaret = (o) => o.ev(`(() => {
+	const scroller = ${leafEl}.querySelector(".cm-scroller");
+	const sel = document.getSelection();
+	const node = sel.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
+	const line = node?.closest?.(".amc-embedded-editor .cm-line");
+	const caret = line && sel.rangeCount ? sel.getRangeAt(0).getClientRects()[0] : null;
+	const s = scroller.getBoundingClientRect();
+	return {line: line?.textContent ?? null, caretTop: caret?.top ?? null, caretBottom: caret?.bottom ?? null, top: s.top, bottom: s.bottom, scrollTop: scroller.scrollTop};
+})()`);
+
+/**
+ * Opening a column's editor leaves the note where it is (#58), unless the
+ * caret would be outside the window: then the note moves just enough to show
+ * it. The editor lays the text out differently from the rendering, so the
+ * clicked text is not expected to stay under the pointer. Returns how far the
+ * note scrolled.
+ */
+function assertNoteHeld(where, scrollTopBefore, after) {
+	assert.ok(after.caretTop !== null && after.caretTop >= after.top - 1 && after.caretBottom <= after.bottom + 1, `${where}: the caret is outside the window: ${JSON.stringify(after)}`);
+	const scrolled = after.scrollTop - scrollTopBefore;
+	const atEdge = Math.abs(after.caretBottom - after.bottom) < 2 || Math.abs(after.caretTop - after.top) < 2;
+	assert.ok(Math.abs(scrolled) < 1 || atEdge, `${where}: the note scrolled by ${scrolled} with the caret inside the window: ${JSON.stringify(after)}`);
+	return scrolled;
+}
+
 /**
  * Drag the resize handle between a two-column block's columns by `dx` with the
  * mouse or a finger, and return the left column's width saved in the note.
@@ -321,26 +347,20 @@ export default [
 					p.scrollIntoView({block: "center"});
 					await new Promise((r) => setTimeout(r, 500));
 					const r = p.getBoundingClientRect();
-					return {x: Math.round(r.left + 40), y: Math.round(r.top + 10)};
+					return {x: Math.round(r.left + 40), y: Math.round(r.top + 10), scrollTop: ${leafEl}.querySelector(".cm-scroller").scrollTop};
 				})()`);
 				await o.click(before);
 				await o.sleep(800);
-				const after = await o.ev(`(() => {
-					const sel = document.getSelection();
-					const node = sel.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
-					const line = node?.closest?.(".amc-embedded-editor .cm-line");
-					const r = line?.getBoundingClientRect();
-					return {caret: line?.textContent.slice(0, 20) ?? null, y: r ? Math.round(r.top + r.height / 2) : null};
-				})()`);
-				assert.ok(after.caret?.startsWith(needle), `the caret is not on the clicked line ${n}: ${after.caret}`);
-				assert.ok(Math.abs(after.y - before.y) < 40, `line ${n} moved from y=${before.y} to y=${after.y}`);
+				const after = await columnCaret(o);
+				assert.ok(after.line?.startsWith(needle), `the caret is not on the clicked line ${n}: ${after.line}`);
+				assertNoteHeld(`line ${n}`, before.scrollTop, after);
 				await o.key("Escape");
 				await o.sleep(500);
 			}
 		},
 	},
 	{
-		name: "clicking into short columns partly off-screen keeps the text under the pointer (#56)",
+		name: "clicking into short columns partly off-screen does not jump to the column's top (#56)",
 		async run(o) {
 			const para = (label, n) => Array.from({length: n}, (_, i) => `${label} ${i + 1}.`).join("\n\n");
 			const col = (c) => Array.from({length: 4}, (_, i) => `Col${c} line ${i + 1} with some words.`).join("\n\n");
@@ -369,17 +389,10 @@ export default [
 				})()`);
 				await o.click(before);
 				await o.sleep(800);
-				const after = await o.ev(`(() => {
-					const sel = document.getSelection();
-					const node = sel.anchorNode?.nodeType === 3 ? sel.anchorNode.parentElement : sel.anchorNode;
-					const line = node?.closest?.(".amc-embedded-editor .cm-line");
-					const r = line?.getBoundingClientRect();
-					return {caret: line?.textContent.slice(0, 20) ?? null, y: r ? Math.round(r.top + r.height / 2) : null, scrollTop: ${leafEl}.querySelector(".cm-scroller").scrollTop};
-				})()`);
+				const after = await columnCaret(o);
 				const where = `${place} off-screen, column ${c} line ${n}`;
-				assert.ok(after.caret?.startsWith(needle), `${where}: the caret is not on the clicked line: ${after.caret}`);
-				assert.ok(Math.abs(after.y - before.y) < 30, `${where}: the line moved from y=${before.y} to y=${after.y}`);
-				assert.ok(Math.abs(after.scrollTop - before.scrollTop) < 30, `${where}: the note scrolled from ${before.scrollTop} to ${after.scrollTop}`);
+				assert.ok(after.line?.startsWith(needle), `${where}: the caret is not on the clicked line: ${after.line}`);
+				assertNoteHeld(where, before.scrollTop, after);
 				await o.key("Escape");
 				await o.sleep(500);
 			}
@@ -445,6 +458,55 @@ export default [
 				assert.deepEqual(off.hosts, base.hosts, `the blocks kept an indent: ${JSON.stringify({base, off})}`);
 			} finally {
 				await o.ev("window.__amcIndent = false; window.__amcIndentRefresh?.()");
+			}
+		},
+	},
+	{
+		name: "clicking into a column leaves the note where it is (#58)",
+		async run(o) {
+			// The rendered column and its editor lay the text out differently
+			// (blank lines, wrapping, the cursor line's syntax); a larger line
+			// height, like the reporter's snippet, widens the difference.
+			const words = "Some words that make this paragraph wrap across a few lines of the column.";
+			const col = (c) => Array.from({length: 6}, (_, i) => `C${c}p${i + 1} ${words}`).join("\n\n");
+			await o.call("write", "StillNote.md", `# Still note\n\nIntro.\n\n%% col-start %%\n%% col-break:b:primary %%\n${col(1)}\n%% col-break:b:primary %%\n${col(2)}\n%% col-break:b:primary %%\n${col(3)}\n%% col-end %%\n\nTail.\n`);
+			await o.call("layout", "StillNote.md");
+			await o.ev(`(() => {
+				const s = document.createElement("style");
+				s.id = "amc-e2e-58";
+				s.textContent = ".columns-container { line-height: 1.9; text-align: justify; }";
+				document.head.appendChild(s);
+			})()`);
+			await o.sleep(800);
+			try {
+				let still = 0;
+				for (const [c, n] of [[1, 2], [2, 3], [3, 4], [3, 5]]) {
+					const needle = `C${c}p${n} `;
+					const before = await o.ev(`(async () => {
+						const scroller = ${leafEl}.querySelector(".cm-scroller");
+						scroller.scrollTop = 0;
+						await new Promise((r) => setTimeout(r, 300));
+						const p = [...${leafEl}.querySelectorAll(".column-preview p")].find((e) => e.textContent.startsWith(${JSON.stringify(needle)}));
+						const r = p.getBoundingClientRect();
+						const block = ${leafEl}.querySelector(".columns-container").getBoundingClientRect().top;
+						return {x: Math.round(r.left + 30), y: Math.round(r.top + 8), scrollTop: scroller.scrollTop, block};
+					})()`);
+					await o.click(before);
+					await o.sleep(800);
+					const after = await columnCaret(o);
+					const block = await o.ev(`${leafEl}.querySelector(".columns-container").getBoundingClientRect().top`);
+					const where = `column ${c} paragraph ${n} (clicked at y=${before.y})`;
+					assert.ok(after.line?.startsWith(needle), `${where}: the caret is not on the clicked paragraph: ${after.line}`);
+					const scrolled = assertNoteHeld(where, before.scrollTop, after);
+					assert.ok(Math.abs(block + scrolled - before.block) < 1, `${where}: the block moved from y=${before.block} to y=${block} (note scrolled by ${scrolled})`);
+					still += Math.abs(scrolled) < 1 ? 1 : 0;
+					await o.key("Escape");
+					await o.sleep(500);
+				}
+				// The clicks well inside the window must not scroll at all.
+				assert.ok(still >= 3, `only ${still} clicks left the note still`);
+			} finally {
+				await o.ev(`document.getElementById("amc-e2e-58")?.remove()`);
 			}
 		},
 	},

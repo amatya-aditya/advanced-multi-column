@@ -12,15 +12,18 @@
  *   has laid out.
  * - The caret was always put at the end of the column, whatever was clicked.
  *   `clickAnchor` finds the source text under the click, and the editor puts
- *   the caret there and scrolls that line back under the pointer.
+ *   the caret there.
+ *
+ * The note is not scrolled to put the clicked text back under the pointer:
+ * the editor lays the text out differently from the rendering, so it never
+ * lines up and the note moved on every click (#58). It scrolls only when the
+ * caret would be outside the window (see `setSelection`).
  */
 
 /** Where a click into a column's rendering landed. */
 export interface ClickAnchor {
 	/** Offset in the column's source under the click, or null when it could not be told. */
 	offset: number | null;
-	/** Viewport y of the click. */
-	clientY: number;
 }
 
 interface TextPoint {
@@ -107,7 +110,7 @@ export function sourceOffsetOfText(source: string, text: string, offset: number,
 
 /** Where a click on `previewEl` (the rendering of `source`) landed in `source`. */
 export function clickAnchor(previewEl: HTMLElement, e: MouseEvent, source: string): ClickAnchor {
-	const anchor: ClickAnchor = {offset: null, clientY: e.clientY};
+	const anchor: ClickAnchor = {offset: null};
 	try {
 		const nodes = textNodes(previewEl);
 		const point = textUnderPoint(previewEl, e.clientX, e.clientY) ?? nearestText(nodes, e.clientY);
