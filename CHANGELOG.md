@@ -4,6 +4,11 @@ All notable changes to **Advanced Multi Column** are listed here, newest first.
 Versions follow [Semantic Versioning](https://semver.org/). Each version links to its
 [GitHub release](https://github.com/amatya-aditya/advanced-multi-column/releases).
 
+## Unreleased
+
+### Fixed
+- Live Preview: clicking into a column no longer scrolls the note ([#58](https://github.com/amatya-aditya/advanced-multi-column/issues/58)). Before, the note moved by about a line on most clicks, and more the further down the column you clicked. The note now stays where it is, and only scrolls when the cursor would otherwise be outside the window. The editor lays text out a little differently from the rendered column, so the text you click can shift slightly as the column switches to editing.
+
 ## [2.6.2](https://github.com/amatya-aditya/advanced-multi-column/releases/tag/2.6.2) - 2026-12-03
 
 ### Fixed
