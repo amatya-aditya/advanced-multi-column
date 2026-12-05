@@ -6,6 +6,9 @@ Versions follow [Semantic Versioning](https://semver.org/). Each version links t
 
 ## Unreleased
 
+### Added
+- Remove the column markers from a single note: run **Remove column markers from this note** from the command palette, or right-click in the editor and select **Remove column markers from note**. The note's text stays, in the same order. A short confirmation shows how many markers will be removed, with no phrase to type. In the editor the change can be undone. The menu item can be hidden under **Settings → Advanced Multi Column → Display**, in the **Right-click menu** group.
+
 ### Fixed
 - Live Preview: clicking into a column no longer scrolls the note ([#58](https://github.com/amatya-aditya/advanced-multi-column/issues/58)). Before, the note moved by about a line on most clicks, and more the further down the column you clicked. The note now stays where it is, and only scrolls when the cursor would otherwise be outside the window. The editor lays text out a little differently from the rendered column, so the text you click can shift slightly as the column switches to editing.
 
