@@ -128,6 +128,7 @@ export const EDITOR_MENU_ITEMS: ReadonlyArray<{id: string; name: string}> = [
 	{id: "insert-4-columns", name: "Insert 4 columns"},
 	{id: "insert-layout", name: "Insert layout"},
 	{id: "insert-moc", name: "Insert MOC"},
+	{id: "remove-markers", name: "Remove column markers from note"},
 ];
 
 export const COLUMN_CONTROLS_OPTIONS: Record<ColumnControlsPosition, string> = {

@@ -137,6 +137,8 @@ What changes and what doesn't:
 - Other comments, callout columns (`[!col]`) and markers inside code blocks are not changed. Column header lines (`!note: Title`) stay as plain text.
 - It cannot be undone. Back up your vault first.
 
+To remove the markers from one note only, you don't need this page: open the note and run **Remove column markers from this note** from the command palette, or right-click in the editor and select **Remove column markers from note**. A short confirmation shows how many markers the note has; there is no phrase to type. The same rules apply. When the note is open in the editor, the change can be undone with **Undo**. See [07 - Commands and templates](https://github.com/amatya-aditya/advanced-multi-column/wiki/07-commands-and-templates#column-markers).
+
 ## About
 
 Contains:

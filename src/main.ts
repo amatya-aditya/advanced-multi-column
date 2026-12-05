@@ -18,6 +18,7 @@ import {MocSync} from "./moc/sync";
 import {openMocEditor, openNewMocBuilder} from "./moc/builder-modal";
 import {generateMocBlock} from "./moc/generate";
 import {MocTemplate, sanitizeMocTemplate} from "./moc/types";
+import {confirmRemoveNoteMarkers, hasColumnMarkers} from "./commands/remove-note-markers";
 
 class MocTemplateModal extends SuggestModal<MocTemplate> {
 	constructor(app: App, private readonly templates: MocTemplate[], private readonly onPick: (t: MocTemplate) => void) {
@@ -77,6 +78,23 @@ export default class ColumnsPlugin extends Plugin {
 				editorCallback: (editor: Editor) => this.insertLayout(editor, layout),
 			});
 		}
+
+		this.addCommand({
+			id: "remove-markers-from-note",
+			name: "Remove column markers from this note",
+			icon: "eraser",
+			checkCallback: (checking: boolean) => {
+				const file = this.app.workspace.getActiveFile();
+				if (file?.extension !== "md") return false;
+				// Offered only when the open note has markers to remove.
+				const view = this.app.workspace.getLeavesOfType("markdown")
+					.map((leaf) => leaf.view)
+					.find((v): v is MarkdownView => v instanceof MarkdownView && v.file === file);
+				if (view && !hasColumnMarkers(view.getViewData())) return false;
+				if (!checking) void confirmRemoveNoteMarkers(this.app, file);
+				return true;
+			},
+		});
 
 		this.settingTab = new ColumnsSettingTab(this.app, this);
 		this.addSettingTab(this.settingTab);
@@ -138,6 +156,16 @@ export default class ColumnsPlugin extends Plugin {
 								.onClick(() => this.insertLayout(editor, layout)));
 						}
 					});
+				}
+				const file = info.file;
+				if (file && shown("remove-markers") && hasColumnMarkers(editor.getValue())) {
+					menu.addItem((item) =>
+						item
+							.setSection("action")
+							.setTitle("Remove column markers from note")
+							.setIcon("eraser")
+							.onClick(() => void confirmRemoveNoteMarkers(this.app, file)),
+					);
 				}
 				if (!this.settings.enableMoc || !shown("insert-moc")) return;
 				menu.addItem((item) => {

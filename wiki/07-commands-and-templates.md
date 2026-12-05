@@ -1,6 +1,6 @@
 # 07 - Commands and templates
 
-This page lists every insert command and template.
+This page lists every insert command and template, and the command that removes column markers from a note.
 
 Every layout is available both in the command palette and in the editor context menu.
 
@@ -77,3 +77,13 @@ Child column 2
 | `Insert MOC from template` | `Insert MOC → <template>` | An auto-updating column block of links from a saved MOC template |
 
 MOC templates are set up in **Settings → Advanced Multi Column → Maps of content**. See [10 - MOC (map of content)](https://github.com/amatya-aditya/advanced-multi-column/wiki/10-moc-map-of-content) for the full guide.
+
+## Column markers
+
+| Command palette | Context menu | What it does |
+|---|---|---|
+| `Remove column markers from this note` | `Remove column markers from note` | Removes this plugin's markers (`%% col-start %%`, `%% col-break %%`, `%% col-end %%`) from the open note and keeps its text, in the same order, as ordinary paragraphs |
+
+Both are offered only when the note has markers. A short confirmation shows how many markers will be removed; there is no phrase to type. Column widths and styles are stored in the markers, so they are lost; a MOC stays as a plain list of links and is no longer updated. Other comments, callouts and markers inside code blocks are not changed. When the note is open in the editor, the change can be undone with **Undo**.
+
+To remove the markers from every note before uninstalling, use **Remove all column markers** at the bottom of the settings; see [08 - Settings guide](https://github.com/amatya-aditya/advanced-multi-column/wiki/08-settings-guide#remove-all-column-markers).

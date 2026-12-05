@@ -418,19 +418,17 @@ export function wireLivePreviewEdit(config: LiveEditConfig): LiveEditHandle {
 		holder.load();
 		config.components.push(holder);
 
-		// A click puts the caret on the text clicked, and keeps that text
-		// under the pointer.
+		// A click puts the caret on the text clicked.
 		const clicked = anchor?.offset ?? null;
 		if (clicked !== null) {
 			handle.setSelection(clicked);
-			if (anchor) handle.scrollPosTo(clicked, anchor.clientY, editState.view.scrollDOM);
 		} else {
 			handle.setSelection(
 				restore?.cursorStart ?? value.length,
 				restore?.cursorEnd ?? value.length,
 			);
 		}
-		// Let go of the height once the editor has laid out and scrolled.
+		// Let go of the height once the editor has laid out.
 		window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
 			if (active === handle) stopHoldingHeight();
 		}));
