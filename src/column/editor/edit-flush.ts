@@ -25,10 +25,15 @@ export function commitOpenColumnEditors(view: MarkdownView): boolean {
  *   is saved with it. Saving the draft later, once the editor was torn down,
  *   raced the pane's own save and Obsidian's merge into the other pane (lost
  *   or duplicated text).
+ * - The view switches to reading: the reading view renders the editor's text
+ *   at once, before the column editor's blur commit, and the draft was lost.
  * - Obsidian quits: closing the app closes no editor first.
  */
 export function registerColumnEditFlush(plugin: Plugin): void {
-	addMarkdownViewHooks(plugin, {beforeFileChange: (view) => commitOpenColumnEditors(view)});
+	addMarkdownViewHooks(plugin, {
+		beforeFileChange: (view) => commitOpenColumnEditors(view),
+		beforeModeChange: (view) => commitOpenColumnEditors(view),
+	});
 
 	plugin.registerEvent(plugin.app.workspace.on("quit", (tasks) => {
 		for (const leaf of plugin.app.workspace.getLeavesOfType("markdown")) {

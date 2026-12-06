@@ -1,11 +1,11 @@
 import {MarkdownView, Plugin, TFile} from "obsidian";
 
 /**
- * Notifications around a markdown view switching notes, which Obsidian has
- * no events for: `file-open` and `layout-change` fire only after the switch.
- * Obsidian's `MarkdownView.loadFile` (another note opens in the pane, or
- * `null` when it closes) and `onClose` are wrapped once and the wrappers
- * restored on unload.
+ * Notifications around a markdown view switching notes or modes, which
+ * Obsidian has no events for: `file-open` and `layout-change` fire only after
+ * the switch. Obsidian's `MarkdownView.loadFile` (another note opens in the
+ * pane, or `null` when it closes), `onClose` and `setMode` are wrapped once
+ * and the wrappers restored on unload.
  */
 export interface MarkdownViewHooks {
 	/**
@@ -16,10 +16,16 @@ export interface MarkdownViewHooks {
 	beforeFileChange?(view: MarkdownView, next: TFile | null): void;
 	/** The view finished loading a note: its data and editor hold the new note. */
 	afterFileLoad?(view: MarkdownView): void;
+	/**
+	 * The view is about to switch between editing and reading, before the
+	 * reading view takes the note's text from the editor.
+	 */
+	beforeModeChange?(view: MarkdownView): void;
 }
 
 type LoadFile = (this: MarkdownView, file: TFile | null) => Promise<unknown>;
 type CloseView = (this: MarkdownView) => Promise<void>;
+type SetMode = (this: MarkdownView, mode: unknown) => Promise<void>;
 
 const listeners: MarkdownViewHooks[] = [];
 const loadingViews = new WeakSet<MarkdownView>();
@@ -49,7 +55,7 @@ function notify(call: (hooks: MarkdownViewHooks) => void): void {
 }
 
 export function installMarkdownViewHooks(plugin: Plugin): void {
-	const proto = MarkdownView.prototype as unknown as {loadFile: LoadFile; onClose: CloseView};
+	const proto = MarkdownView.prototype as unknown as {loadFile: LoadFile; onClose: CloseView; setMode?: SetMode};
 	const originalLoadFile = proto.loadFile;
 	const loadFile: LoadFile = async function (this: MarkdownView, file: TFile | null) {
 		if (file === this.file) return originalLoadFile.call(this, file);
@@ -68,11 +74,20 @@ export function installMarkdownViewHooks(plugin: Plugin): void {
 		if (this.file) notify((hooks) => hooks.beforeFileChange?.(this, null));
 		return originalOnClose.call(this);
 	};
+	// Not in Obsidian's public API. Every switch between editing and reading
+	// goes through it: the view header button, the toggle command, a view state.
+	const originalSetMode = proto.setMode;
+	const setMode: SetMode | undefined = originalSetMode && function (this: MarkdownView, mode: unknown) {
+		if (this.file && mode !== this.currentMode) notify((hooks) => hooks.beforeModeChange?.(this));
+		return originalSetMode.call(this, mode);
+	};
 	proto.loadFile = loadFile;
 	proto.onClose = onClose;
+	if (setMode) proto.setMode = setMode;
 	plugin.register(() => {
 		// Leave a later patch by another plugin in place.
 		if (proto.loadFile === loadFile) proto.loadFile = originalLoadFile;
 		if (proto.onClose === onClose) proto.onClose = originalOnClose;
+		if (setMode && proto.setMode === setMode) proto.setMode = originalSetMode;
 	});
 }
