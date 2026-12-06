@@ -631,18 +631,25 @@
 	line-height: 1.4em;
 }
 
+/* Each blank line in the source past the first adds one line of column text
+   (#61). --amc-blank-lines is the count, set by JS on each spaced element. Worked
+   out on the spaced element itself: a parent's value would use its own count. */
+.columns-container.columns-ui:not(.columns-reading) :is(.column-preview, .column-inline-edit-preview) :is(li.amc-list-gap, .amc-block-gap, p) {
+	--amc-extra-blank-space: calc((var(--amc-blank-lines, 1) - 1) * var(--line-height-normal) * var(--font-text-size));
+}
+
 /* Blank line gap between list items (added dynamically via JS) */
 .columns-container.columns-ui:not(.columns-reading) :is(.column-preview, .column-inline-edit-preview) li.amc-list-gap {
-	margin-top: 1.5em;
-	margin-block-start: 1.5em;
+	margin-top: calc(1.5em + var(--amc-extra-blank-space));
+	margin-block-start: calc(1.5em + var(--amc-extra-blank-space));
 }
 
 /* Blank line gap between top-level block elements (added dynamically via JS).
    Two adjacent paragraphs always come from a blank line in the source. */
 .columns-container.columns-ui:not(.columns-reading) :is(.column-preview, .column-inline-edit-preview).markdown-rendered > .amc-block-gap.amc-block-gap,
 .columns-container.columns-ui:not(.columns-reading) :is(.column-preview, .column-inline-edit-preview).markdown-rendered > p + p {
-	margin-top: 1em;
-	margin-block-start: 1em;
+	margin-top: calc(1em + var(--amc-extra-blank-space));
+	margin-block-start: calc(1em + var(--amc-extra-blank-space));
 }
 
 .columns-container.columns-ui:not(.columns-reading) :is(.column-preview, .column-inline-edit-preview) ul > li.task-list-item {

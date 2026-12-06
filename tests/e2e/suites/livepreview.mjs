@@ -544,4 +544,23 @@ export default [
 			assert.ok(/^- \[ \] $/m.test(text), `the task lost its trailing space: ${JSON.stringify(text)}`);
 		},
 	},
+	{
+		name: "each extra blank line in a column adds a line (#61)",
+		async run(o) {
+			await o.call("write", "Blanks.md", "%% col-start %%\n%% col-break %%\nP1\n\nP2\n\n\nP3\n\n\n\nP4\n\n- L1\n\n- L2\n\n\n- L3\n%% col-break %%\nRight\n%% col-end %%\n");
+			await o.call("layout", "Blanks.md");
+			await o.sleep(800);
+			const tops = await o.ev(`(() => {
+				const col = ${leafEl}.querySelector(".column-preview");
+				const at = (t) => [...col.querySelectorAll("p, li")].find((e) => e.firstChild?.textContent.trim() === t)?.getBoundingClientRect();
+				return Object.fromEntries(["P1", "P2", "P3", "P4", "L1", "L2", "L3"].map((t) => { const r = at(t); return [t, r ? [r.top, r.bottom] : null]; }));
+			})()`);
+			const gap = (a, b) => tops[b][0] - tops[a][1];
+			for (const t of Object.keys(tops)) assert.ok(tops[t], `${t} is not shown: ${JSON.stringify(tops)}`);
+			const step = gap("P2", "P3") - gap("P1", "P2");
+			assert.ok(step > 8, `two blank lines are spaced like one: ${JSON.stringify(tops)}`);
+			assert.ok(Math.abs(gap("P3", "P4") - gap("P2", "P3") - step) < 2, `three blank lines do not add another line: ${JSON.stringify(tops)}`);
+			assert.ok(Math.abs(gap("L2", "L3") - gap("L1", "L2") - step) < 2, `list items: two blank lines do not add a line: ${JSON.stringify(tops)}`);
+		},
+	},
 ];
