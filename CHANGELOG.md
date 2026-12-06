@@ -10,6 +10,7 @@ Versions follow [Semantic Versioning](https://semver.org/). Each version links t
 - Switching a note to Reading view while you are still typing in a column keeps what you typed ([#61](https://github.com/amatya-aditya/advanced-multi-column/issues/61)). Before, the column's changes could be lost or its blank lines merged unless you pressed Esc first.
 - Live Preview: two or more blank lines in a column show as more space, one line for each blank line after the first ([#61](https://github.com/amatya-aditya/advanced-multi-column/issues/61)). Before, any number of blank lines showed as one. A single blank line looks the same as before.
 - Reading view: in notes that have columns, plugins that work on one section of a note at a time see each section on its own, as in notes without columns ([#61](https://github.com/amatya-aditya/advanced-multi-column/issues/61)). For example, Preserve Blank Lines now shows repeated blank lines in these notes, both inside and outside the columns.
+- Reading view: opening another note, or going back, from a long note with columns is faster. Before, the next note could stay blank for two seconds or more while Obsidian kept measuring the long note's hidden text.
 
 ## [2.6.3](https://github.com/amatya-aditya/advanced-multi-column/releases/tag/2.6.3) - 2026-12-04
 

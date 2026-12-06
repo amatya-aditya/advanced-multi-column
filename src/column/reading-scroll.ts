@@ -371,6 +371,55 @@ const shownLines = new WeakMap<HTMLElement, number>();
 let patchedProto: (PreviewRenderer & Record<string, unknown>) | null = null;
 let originalGetScroll: PreviewRenderer["getScroll"] | null = null;
 let originalApplyScroll: PreviewRenderer["applyScroll"] | null = null;
+let originalMeasureSection: ((this: PreviewRenderer, section: PreviewSection) => void) | null = null;
+
+/** The parts of Obsidian's reading view section that are used here. */
+interface PreviewSection {
+	el: HTMLElement;
+	rendered: boolean;
+	height: number;
+	computed: boolean;
+	lines: number;
+	resetCompute(): void;
+}
+
+/** Height given to a hidden section per source line (any height above 0 works). */
+const HIDDEN_SECTION_LINE_PX = 24;
+
+/** Sections given an estimated height while the layer hid them, per view. */
+const estimatedSections = new WeakMap<HTMLElement, Set<PreviewSection>>();
+
+/**
+ * The layer hides Obsidian's own sections, so they measure 0 px high.
+ * Obsidian's reading view only keeps the sections near the window in the
+ * page, found by their heights: with all of them at 0, it kept every section
+ * of the note in the page and measured each one on every update. In a long
+ * note that took seconds, during which the next note could not load and the
+ * page stayed empty. A hidden section is given a height from its lines
+ * instead, so Obsidian keeps just a few of them, as without columns.
+ */
+function estimateHiddenSection(renderer: PreviewRenderer, section: PreviewSection): void {
+	if (!section.rendered || section.height > 0) return;
+	const {previewEl} = renderer;
+	if (!previewEl.classList.contains(ACTIVE_CLASS)) return;
+	// The note's header and footer stay shown, and are measured as they are.
+	if (section.el.matches(".mod-header, .mod-footer")) return;
+	section.height = Math.max(1, section.lines) * HIDDEN_SECTION_LINE_PX;
+	let sections = estimatedSections.get(previewEl);
+	if (!sections) estimatedSections.set(previewEl, (sections = new Set()));
+	sections.add(section);
+}
+
+/**
+ * The layer is gone and Obsidian's sections show again: measure the ones
+ * given an estimated height again, when Obsidian next lays them out.
+ */
+export function forgetHiddenSectionHeights(previewEl: HTMLElement): void {
+	const sections = estimatedSections.get(previewEl);
+	if (!sections) return;
+	estimatedSections.delete(previewEl);
+	for (const section of sections) section.resetCompute();
+}
 
 function isPreviewRenderer(value: unknown): value is PreviewRenderer {
 	const r = value as Partial<PreviewRenderer> | null;
@@ -430,6 +479,14 @@ export function installReadingScrollMapping(renderer: unknown): void {
 		scrollToLine(this.previewEl, blocks, line, !!options?.center);
 		return true;
 	};
+	const measureSection = proto.measureSection;
+	if (typeof measureSection === "function") {
+		originalMeasureSection = measureSection as typeof originalMeasureSection;
+		proto.measureSection = function (this: PreviewRenderer, section: PreviewSection): void {
+			(measureSection as (this: PreviewRenderer, section: PreviewSection) => void).call(this, section);
+			estimateHiddenSection(this, section);
+		};
+	}
 }
 
 /** Restore Obsidian's own scroll methods (plugin unload). */
@@ -437,7 +494,9 @@ export function uninstallReadingScrollMapping(): void {
 	if (!patchedProto) return;
 	if (originalGetScroll) patchedProto.getScroll = originalGetScroll;
 	if (originalApplyScroll) patchedProto.applyScroll = originalApplyScroll;
+	if (originalMeasureSection) patchedProto.measureSection = originalMeasureSection;
 	patchedProto = null;
 	originalGetScroll = null;
 	originalApplyScroll = null;
+	originalMeasureSection = null;
 }
