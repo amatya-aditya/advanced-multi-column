@@ -4,7 +4,7 @@ All notable changes to **Advanced Multi Column** are listed here, newest first.
 Versions follow [Semantic Versioning](https://semver.org/). Each version links to its
 [GitHub release](https://github.com/amatya-aditya/advanced-multi-column/releases).
 
-## Unreleased
+## [2.6.4](https://github.com/amatya-aditya/advanced-multi-column/releases/tag/2.6.4) - 2026-12-05
 
 ### Fixed
 - Switching a note to Reading view while you are still typing in a column keeps what you typed ([#61](https://github.com/amatya-aditya/advanced-multi-column/issues/61)). Before, the column's changes could be lost or its blank lines merged unless you pressed Esc first.
