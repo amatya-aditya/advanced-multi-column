@@ -471,4 +471,41 @@ export default [
 			}
 		},
 	})),
+	{
+		name: "section post-processors get one section at a time, in columns and outside them (#61)",
+		async run(o) {
+			await o.call("write", "Sections.md", "Out A\n\n\n\nOut B\n\n%% col-start %%\n%% col-break %%\nLine one\n\n\nLine two\n%% col-break %%\nColumn 2\n%% col-end %%\nOut C\n\n\nOut D\n");
+			// What Preserve Blank Lines does: one spacer per blank line past the first above a section.
+			await o.ev(`(() => {
+				window.__amcBlankLines = true;
+				if (!window.__amcBlankLineProbe) {
+					window.__amcBlankLineProbe = true;
+					app.plugins.plugins["advanced-multi-column"].registerMarkdownPostProcessor((el, ctx) => {
+						if (!window.__amcBlankLines) return;
+						const info = ctx.getSectionInfo(el);
+						if (!info) return;
+						const lines = info.text.split("\\n");
+						let blanks = 0;
+						for (let i = info.lineStart - 1; i >= 0 && lines[i].trim() === ""; i--) blanks++;
+						for (let i = 1; i < blanks; i++) el.prepend(createDiv({cls: "amc-e2e-blank-line", text: "\\u00a0"}));
+					});
+				}
+				return true;
+			})()`);
+			try {
+				await o.call("layout", "Plain.md");
+				assert.ok(await o.call("openReading", "Sections.md"), "the columns did not show");
+				await o.sleep(800);
+				const spacers = await o.ev(`(() => {
+					const shown = [...${leafSelector}.querySelectorAll(".columns-rv-wrapper .amc-e2e-blank-line")];
+					// The text of the section the spacer was added to.
+					const sectionText = (s) => s.parentElement.querySelector(":scope > :not(.amc-e2e-blank-line)")?.textContent.trim();
+					return shown.map((s) => (s.closest(".column-item") ? "column " : "") + sectionText(s));
+				})()`);
+				assert.deepEqual(spacers.sort(), ["Out B", "Out B", "Out D", "column Line two"].sort());
+			} finally {
+				await o.ev("window.__amcBlankLines = false");
+			}
+		},
+	},
 ];

@@ -9,6 +9,7 @@ import {
 } from "obsidian";
 import {findColumnRegions, trimBlankLines} from "./core/parser";
 import {NoteFootnotes} from "./core/footnotes";
+import {splitMarkdownSections, type MarkdownSection} from "./core/markdown-sections";
 import {applyNoteFootnotes, buildFootnoteSection, wireReadingFootnotes} from "./render/footnote-render";
 import {wireReadingLinkEvents} from "./render/reading-link-events";
 import {applyColumnStyle, applyContainerStyle, BACKGROUND_CSS, COLOR_CSS, HEADER_BORDER_CSS} from "./core/column-style";
@@ -591,6 +592,11 @@ function renderMarkdownInto(
 		const from = source.pieceFrom();
 		const firstLine = block.lineOf(from);
 		tagPieceLines(el, firstLine, block.lineOf(from + source.piece.length), headingLinesOf(source.piece, firstLine));
+		const sections = splitMarkdownSections(source.piece);
+		if (sections && sections.length > 1) {
+			renderSections(plugin, component, el, source, sections, sourcePath, tasks);
+			return;
+		}
 	}
 	const footnotes = tasks.footnotes;
 	if (!footnotes) {
@@ -609,6 +615,50 @@ function renderMarkdownInto(
 				addFoldControls(plugin.app, el);
 			}),
 	);
+}
+
+/**
+ * Render a piece one section at a time, each into its own element, as
+ * Obsidian's reading view does. Post-processors then get each section on its
+ * own with its own source lines (#61: Preserve Blank Lines adds the blank
+ * lines above each section; given the whole piece, it did nothing).
+ */
+function renderSections(
+	plugin: ColumnsPlugin,
+	component: Component,
+	el: HTMLElement,
+	source: PieceSource,
+	sections: MarkdownSection[],
+	sourcePath: string,
+	tasks: RenderTasks,
+): void {
+	// The piece's blocks are in its sections (see fold).
+	addFoldControls(plugin.app, el);
+	const footnotes = tasks.footnotes;
+	for (const section of sections) {
+		const markdown = source.piece.slice(section.from, section.to);
+		const sectionSource: PieceSource = {
+			noteText: () => source.noteText(),
+			piece: markdown,
+			pieceFrom: () => {
+				const from = source.pieceFrom();
+				return from < 0 ? -1 : from + section.from;
+			},
+		};
+		// Sections are located in source order, so do it before rendering starts.
+		const piece = footnotes?.locate(markdown);
+		const prepared = footnotes ? footnotes.prepare(markdown) : markdown;
+		// A footnote definition: the note's footnotes are listed at its end.
+		if (prepared.trim().length === 0) continue;
+		const sectionEl = el.createDiv({cls: "amc-rv-section"});
+		tasks.push(
+			renderWithSource(plugin.app, prepared, sectionEl, sourcePath, component, sectionSource, true)
+				.then(() => {
+					if (footnotes && piece) applyNoteFootnotes(sectionEl, footnotes, piece, "reading");
+					addFoldControls(plugin.app, sectionEl);
+				}),
+		);
+	}
 }
 
 function renderMarkdownSegment(

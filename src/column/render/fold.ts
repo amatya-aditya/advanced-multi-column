@@ -37,11 +37,14 @@ function createIndicator(cls: string, onToggle: (indicator: HTMLElement) => void
 	return indicator;
 }
 
-/** Top-level blocks of a scope in document order, looking through render targets. */
+/**
+ * Top-level blocks of a scope in document order, looking through render
+ * targets (and the sections a reading view piece is rendered in).
+ */
 function scopeBlocks(scope: Element): Element[] {
 	const blocks: Element[] = [];
 	for (const child of Array.from(scope.children)) {
-		if (child.classList.contains(FOLD_PART_CLASS)) blocks.push(...Array.from(child.children));
+		if (child.classList.contains(FOLD_PART_CLASS)) blocks.push(...scopeBlocks(child));
 		else blocks.push(child);
 	}
 	return blocks;
