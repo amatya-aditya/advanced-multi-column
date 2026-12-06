@@ -36,6 +36,38 @@ async function press(o, pt, button) {
 
 const menuTitles = (o) => o.ev(`[...document.querySelectorAll(".menu .menu-item-title")].map((t) => t.textContent)`);
 
+/**
+ * Window and rendering state, to explain a reading view that did not render
+ * or restore, and how much longer it took to get there ("never" if it didn't
+ * in 15 s). Only call it once a check has failed: it waits.
+ */
+const readingDiagnosis = async (o) => await o.ev(`(() => {
+	const view = app.workspace.getLeavesOfType("markdown")[0]?.view;
+	const pv = view?.containerEl.querySelector(".markdown-reading-view .markdown-preview-view");
+	const host = pv?.querySelector(":scope > .amc-reading-columns-host");
+	const r = view?.previewMode?.renderer;
+	return JSON.stringify({
+		file: view?.file?.path, mode: view?.getMode?.(), visibility: document.visibilityState, focus: document.hasFocus(),
+		activeWindowIsMain: activeWindow === window, queued: !!r?.queued, sections: r?.sections?.length,
+		layer: host?.querySelector(".columns-rv-wrapper")?.dataset.columnsSourcePath ?? null,
+		pending: !!host?.classList.contains("amc-rv-pending"), active: !!pv?.classList.contains("amc-reading-columns-active"),
+		scrollTop: Math.round(pv?.scrollTop ?? -1), scrollHeight: Math.round(pv?.scrollHeight ?? -1),
+		history: view?.leaf.history.backHistory.map((h) => h.state?.state?.file),
+		domSections: pv?.querySelector(".markdown-preview-sizer")?.children.length,
+	});
+})()`) + " settled " + await o.ev(`(async () => {
+	const t0 = performance.now();
+	while (performance.now() - t0 < 15000) {
+		const view = app.workspace.getLeavesOfType("markdown")[0]?.view;
+		const pv = view?.containerEl.querySelector(".markdown-reading-view .markdown-preview-view");
+		const host = pv?.querySelector(":scope > .amc-reading-columns-host");
+		const layer = host?.querySelector(".columns-rv-wrapper")?.dataset.columnsSourcePath ?? null;
+		if (view?.file?.path.includes("Plain") ? !pv?.classList.contains("amc-reading-columns-active") : layer === view?.file?.path && !host.classList.contains("amc-rv-pending")) return "after " + Math.round(performance.now() - t0) + " ms more";
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	return "never";
+})()`);
+
 /** The first frame where another note's columns, or the note without columns, were on screen. */
 function badFrame(samples) {
 	return samples.find((s) => s.error || (s.layer && s.layer !== s.file) || s.nativeVisible > 0) ?? null;
@@ -235,7 +267,7 @@ export default [
 				const samples = await switchWhileWatching(o, to);
 				assert.equal(badFrame(samples), null, `bad frame switching to ${to}: ${JSON.stringify(badFrame(samples))}`);
 				const shown = samples.filter((s) => s.layer === to);
-				assert.ok(shown.length > 0, `${to}'s columns never appeared`);
+				if (shown.length === 0) assert.fail(`${to}'s columns never appeared; last frame ${JSON.stringify(samples.at(-1))}; now ${await readingDiagnosis(o)}`);
 				// Once shown, the columns stay where they are (no jump when the header appears).
 				const tops = new Set(shown.map((s) => s.headingTop));
 				assert.ok(Math.max(...tops) - Math.min(...tops) <= 2, `columns moved after appearing: ${[...tops]}`);
@@ -252,11 +284,13 @@ export default [
 			const before = await o.call("reading", "L");
 			await o.call("open", "L", to, "preview");
 			await o.sleep(2500);
+			// What Obsidian saved for the note, which going back restores.
+			const saved = await o.ev("JSON.stringify(app.workspace.getLeavesOfType('markdown')[0].history.backHistory.at(-1)?.eState ?? null)");
 			await o.call("back", "L");
 			await o.sleep(3000);
 			const after = await o.call("reading", "L");
-			assert.equal(after.file, from);
-			assert.ok(Math.abs(after.scrollTop - before.scrollTop) < 400, `scroll ${before.scrollTop} -> ${after.scrollTop}`);
+			if (after.file !== from) assert.fail(`went back to ${after.file}, not ${from}: ${await readingDiagnosis(o)}`);
+			if (Math.abs(after.scrollTop - before.scrollTop) >= 400) assert.fail(`scroll ${before.scrollTop} -> ${after.scrollTop}; saved ${saved}: ${await readingDiagnosis(o)}`);
 		},
 	})),
 	{
