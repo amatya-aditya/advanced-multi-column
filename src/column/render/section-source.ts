@@ -92,7 +92,16 @@ export function pieceOfBlock(
 	};
 }
 
-/** `MarkdownRenderer.render`, telling post-processors where `source` says the markdown is written. */
+/** Elements rendered as one section of a note, like Obsidian's reading view sections. */
+const sectionEls = new WeakSet<HTMLElement>();
+
+/**
+ * `MarkdownRenderer.render`, telling post-processors where `source` says the
+ * markdown is written. With `asSection`, `el` is one section of the note and
+ * gets the class Obsidian gives its own sections (`el-p`, `el-h2`, `el-ul`…),
+ * from what the markdown renders to before any post-processor changes it.
+ * Obsidian's and themes' spacing rules use it (space above a heading).
+ */
 export function renderWithSource(
 	app: App,
 	markdown: string,
@@ -100,15 +109,21 @@ export function renderWithSource(
 	sourcePath: string,
 	component: Component,
 	source: PieceSource | null,
+	asSection = false,
 ): Promise<void> {
 	if (source) sources.set(el, source);
 	else sources.delete(el);
+	if (asSection) sectionEls.add(el);
 	return MarkdownRenderer.render(app, markdown, el, sourcePath, component);
 }
 
 /** Install the post-processor that answers `getSectionInfo` for this plugin's renders. */
 export function registerSectionInfo(plugin: Plugin): void {
 	plugin.registerMarkdownPostProcessor((el, ctx) => {
+		if (sectionEls.has(el)) {
+			const first = el.firstElementChild;
+			if (first) el.addClass(`el-${first.tagName.toLowerCase()}`);
+		}
 		const source = sources.get(el);
 		if (!source) return;
 		const fallback = ctx.getSectionInfo.bind(ctx);

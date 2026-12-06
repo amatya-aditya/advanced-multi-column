@@ -395,6 +395,17 @@ function markLinkLines(parent: HTMLElement): void {
 }
 
 /**
+ * Mark a rendered block that follows blank lines in the source with `cls` and
+ * how many there are, so each blank line past the first adds a line (#61).
+ */
+function markBlankLines(el: Element, blankLines: number, cls: string): void {
+	if (blankLines <= 0 || !el.instanceOf(HTMLElement)) return;
+	el.classList.add(cls);
+	// Also when 1: a nested item would otherwise take its parent item's count.
+	el.setCssProps({"--amc-blank-lines": String(blankLines)});
+}
+
+/**
  * Detect blank lines between list items in the source and add a gap class
  * to the corresponding rendered <li> elements.
  */
@@ -402,12 +413,13 @@ function markListGaps(parent: HTMLElement, content: string): void {
 	const lines = content.split("\n");
 	const listPattern = /^(\s*)([-*+]( \[.\])?|\d+\.)\s/;
 
-	// Find list item line indices and whether each is preceded by a blank line
-	const listItems: {lineIdx: number; hasGapBefore: boolean}[] = [];
+	// Find list item line indices and how many blank lines precede each
+	const listItems: {lineIdx: number; blankLines: number}[] = [];
 	for (let i = 0; i < lines.length; i++) {
 		if (listPattern.test(lines[i]!)) {
-			const hasGapBefore = i > 0 && lines[i - 1]!.trim() === "" && listItems.length > 0;
-			listItems.push({lineIdx: i, hasGapBefore});
+			let blankLines = 0;
+			while (i - blankLines > 0 && lines[i - blankLines - 1]!.trim() === "") blankLines++;
+			listItems.push({lineIdx: i, blankLines: listItems.length > 0 ? blankLines : 0});
 		}
 	}
 
@@ -417,9 +429,7 @@ function markListGaps(parent: HTMLElement, content: string): void {
 	renderedLists.forEach((list) => {
 		const items = list.querySelectorAll<HTMLElement>(":scope li");
 		items.forEach((li) => {
-			if (itemIdx < listItems.length && listItems[itemIdx]!.hasGapBefore) {
-				li.classList.add("amc-list-gap");
-			}
+			if (itemIdx < listItems.length) markBlankLines(li, listItems[itemIdx]!.blankLines, "amc-list-gap");
 			itemIdx++;
 		});
 	});
@@ -439,15 +449,15 @@ const TABLE_RE = /^\s*\|/;
 const COMMENT_LINE_RE = /^\s*%%.*%%\s*$/;
 
 /**
- * For each top-level block the markdown renderer will produce, whether a blank
- * line precedes it in the source. Tracks fenced code, math and lists so blank
- * lines inside them do not split blocks. Returns null for constructs it cannot
- * map reliably (multi-line comments, raw HTML).
+ * For each top-level block the markdown renderer will produce, how many blank
+ * lines precede it in the source (0 for the first). Tracks fenced code, math
+ * and lists so blank lines inside them do not split blocks. Returns null for
+ * constructs it cannot map reliably (multi-line comments, raw HTML).
  */
-function sourceBlockGaps(content: string): boolean[] | null {
-	const gaps: boolean[] = [];
+function sourceBlockGaps(content: string): number[] | null {
+	const gaps: number[] = [];
 	let prev: SourceBlockKind | null = null;
-	let pendingBlank = false;
+	let blankLines = 0;
 	let fence: string | null = null;
 	let inMath = false;
 
@@ -461,7 +471,7 @@ function sourceBlockGaps(content: string): boolean[] | null {
 			continue;
 		}
 		if (line.trim() === "") {
-			pendingBlank = true;
+			blankLines++;
 			continue;
 		}
 		if (COMMENT_LINE_RE.test(line)) continue;
@@ -484,33 +494,34 @@ function sourceBlockGaps(content: string): boolean[] | null {
 		} else if (LIST_ITEM_RE.test(line)) {
 			kind = "list";
 			continues = prev === "list";
-		} else if (prev === "list" && (/^\s/.test(line) || !pendingBlank)) {
+		} else if (prev === "list" && (/^\s/.test(line) || blankLines === 0)) {
 			// Indented continuation, or a lazy continuation line of an item.
 			kind = "list";
 			continues = true;
 		} else if (QUOTE_RE.test(line)) {
 			kind = "quote";
-			continues = prev === "quote" && !pendingBlank;
+			continues = prev === "quote" && blankLines === 0;
 		} else if (TABLE_RE.test(line)) {
 			kind = "table";
-			continues = prev === "table" && !pendingBlank;
+			continues = prev === "table" && blankLines === 0;
 		} else {
 			kind = "para";
 			// Lazy continuation of a paragraph or blockquote.
-			continues = !pendingBlank && (prev === "para" || prev === "quote");
+			continues = blankLines === 0 && (prev === "para" || prev === "quote");
 			if (continues && prev === "quote") kind = "quote";
 		}
 
-		if (!continues) gaps.push(pendingBlank && gaps.length > 0);
-		pendingBlank = false;
+		if (!continues) gaps.push(gaps.length > 0 ? blankLines : 0);
+		blankLines = 0;
 		prev = kind;
 	}
 	return gaps;
 }
 
 /**
- * Mark top-level rendered blocks that follow a blank line in the source with
- * `amc-block-gap`, so the compact live preview keeps paragraph spacing. When
+ * Mark top-level rendered blocks that follow blank lines in the source with
+ * `amc-block-gap` and how many there are, so the compact live preview keeps
+ * paragraph spacing and shows repeated blank lines (#61). When
  * the source blocks cannot be matched one-to-one with the rendered elements,
  * nothing is marked rather than marking the wrong elements (the CSS still
  * separates adjacent paragraphs, which always come from a blank line).
@@ -521,7 +532,7 @@ function markBlockGaps(parent: HTMLElement, content: string): void {
 	const children = Array.from(parent.children);
 	if (children.length !== gaps.length) return;
 	children.forEach((child, i) => {
-		if (gaps[i]) child.classList.add("amc-block-gap");
+		markBlankLines(child, gaps[i]!, "amc-block-gap");
 	});
 }
 

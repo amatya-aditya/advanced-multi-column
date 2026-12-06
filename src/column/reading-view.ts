@@ -9,6 +9,7 @@ import {
 } from "obsidian";
 import {findColumnRegions, trimBlankLines} from "./core/parser";
 import {NoteFootnotes} from "./core/footnotes";
+import {splitMarkdownSections, type MarkdownSection} from "./core/markdown-sections";
 import {applyNoteFootnotes, buildFootnoteSection, wireReadingFootnotes} from "./render/footnote-render";
 import {wireReadingLinkEvents} from "./render/reading-link-events";
 import {applyColumnStyle, applyContainerStyle, BACKGROUND_CSS, COLOR_CSS, HEADER_BORDER_CSS} from "./core/column-style";
@@ -24,6 +25,7 @@ import {
 	applyPendingScroll,
 	createLineIndex,
 	FILL_MARGIN_LINES,
+	forgetHiddenSectionHeights,
 	headingLinesOf,
 	installReadingScrollMapping,
 	pendingScrollLine,
@@ -52,6 +54,8 @@ interface RenderState {
 	blocks: LayerBlock[];
 	/** Stops rendering the layer's deferred blocks (see buildWrapper). */
 	stopFilling?: () => void;
+	/** Renders the deferred blocks left in the background; returns a stop function. */
+	startFilling?: () => () => void;
 	renderId: number;
 	createdAt: number;
 	previewObserver?: MutationObserver;
@@ -420,6 +424,21 @@ function restoreSizerContent(sizer: HTMLElement): void {
 	if (sizer.classList.contains("markdown-preview-sizer")) {
 		sizer.parentElement?.setCssProps({[SIZER_PADDING_VAR]: "", [HEADER_SPACE_VAR]: ""});
 	}
+	// Obsidian's sections show again: their real heights count.
+	const previewEl = sizer.classList.contains("markdown-preview-sizer") ? sizer.parentElement : sizer;
+	if (previewEl) forgetHiddenSectionHeights(previewEl);
+}
+
+/**
+ * Another note is opening in the pane: hide this layer until the new note's
+ * columns replace it, and stop rendering the rest of it. Rendering on while
+ * the next note loads delayed that note by up to half a second in long notes
+ * (each callout put in the hidden layer laid out the whole page).
+ */
+function hideForOtherNote(state: RenderState): void {
+	state.host.classList.add(RV_PENDING_CLASS);
+	state.stopFilling?.();
+	state.stopFilling = undefined;
 }
 
 function disconnectObservers(state: RenderState): void {
@@ -591,6 +610,11 @@ function renderMarkdownInto(
 		const from = source.pieceFrom();
 		const firstLine = block.lineOf(from);
 		tagPieceLines(el, firstLine, block.lineOf(from + source.piece.length), headingLinesOf(source.piece, firstLine));
+		const sections = splitMarkdownSections(source.piece);
+		if (sections && sections.length > 1) {
+			renderSections(plugin, component, el, source, sections, sourcePath, tasks);
+			return;
+		}
 	}
 	const footnotes = tasks.footnotes;
 	if (!footnotes) {
@@ -609,6 +633,50 @@ function renderMarkdownInto(
 				addFoldControls(plugin.app, el);
 			}),
 	);
+}
+
+/**
+ * Render a piece one section at a time, each into its own element, as
+ * Obsidian's reading view does. Post-processors then get each section on its
+ * own with its own source lines (#61: Preserve Blank Lines adds the blank
+ * lines above each section; given the whole piece, it did nothing).
+ */
+function renderSections(
+	plugin: ColumnsPlugin,
+	component: Component,
+	el: HTMLElement,
+	source: PieceSource,
+	sections: MarkdownSection[],
+	sourcePath: string,
+	tasks: RenderTasks,
+): void {
+	// The piece's blocks are in its sections (see fold).
+	addFoldControls(plugin.app, el);
+	const footnotes = tasks.footnotes;
+	for (const section of sections) {
+		const markdown = source.piece.slice(section.from, section.to);
+		const sectionSource: PieceSource = {
+			noteText: () => source.noteText(),
+			piece: markdown,
+			pieceFrom: () => {
+				const from = source.pieceFrom();
+				return from < 0 ? -1 : from + section.from;
+			},
+		};
+		// Sections are located in source order, so do it before rendering starts.
+		const piece = footnotes?.locate(markdown);
+		const prepared = footnotes ? footnotes.prepare(markdown) : markdown;
+		// A footnote definition: the note's footnotes are listed at its end.
+		if (prepared.trim().length === 0) continue;
+		const sectionEl = el.createDiv({cls: "amc-rv-section"});
+		tasks.push(
+			renderWithSource(plugin.app, prepared, sectionEl, sourcePath, component, sectionSource, true)
+				.then(() => {
+					if (footnotes && piece) applyNoteFootnotes(sectionEl, footnotes, piece, "reading");
+					addFoldControls(plugin.app, sectionEl);
+				}),
+		);
+	}
 }
 
 function renderMarkdownSegment(
@@ -1170,6 +1238,7 @@ export function registerReadingView(plugin: ColumnsPlugin): () => void {
 		// of lingering as a detached DOM subtree.
 		state.wrapper.remove();
 		state.previewEl.classList.remove(RV_ACTIVE_CLASS);
+		forgetHiddenSectionHeights(state.previewEl);
 		if (!state.host.hasChildNodes()) {
 			state.host.remove();
 		}
@@ -1488,6 +1557,7 @@ export function registerReadingView(plugin: ColumnsPlugin): () => void {
 			}
 			existing.previewEl.classList.add(RV_ACTIVE_CLASS);
 			existing.host.classList.remove(RV_PENDING_CLASS);
+			existing.stopFilling ??= existing.startFilling?.();
 			applyPendingScroll(existing.previewEl);
 			hideSizerContent(sizer);
 			rvWarn("render reused existing wrapper", sizerSnapshot(sizer, existing));
@@ -1516,7 +1586,7 @@ export function registerReadingView(plugin: ColumnsPlugin): () => void {
 		if (existing && !previous) teardownSizer(sizer, states, "refresh");
 		if (previous) {
 			disconnectObservers(previous);
-			if (previous.sourcePath !== sourcePath) previous.host.classList.add(RV_PENDING_CLASS);
+			if (previous.sourcePath !== sourcePath) hideForOtherNote(previous);
 		}
 
 		const host = previous?.host ?? ensureWrapperHost(previewEl, sizer);
@@ -1604,7 +1674,9 @@ export function registerReadingView(plugin: ColumnsPlugin): () => void {
 			if (!applyPendingScroll(previewEl) && scrollSnapshot.length > 0) {
 				restoreScrollSnapshotStable(scrollSnapshot, shouldRestoreScroll);
 			}
-			state.stopFilling = built.fillInBackground(previewEl.win);
+			const {fillInBackground} = built;
+			state.startFilling = () => fillInBackground(previewEl.win);
+			state.stopFilling = state.startFilling();
 			retryCounts.delete(sizer);
 			installLifecycleObservers(sizer, state);
 			keepHeaderSpace(sizer, view);
@@ -1684,7 +1756,7 @@ export function registerReadingView(plugin: ColumnsPlugin): () => void {
 			// columns right away and build the new ones without the debounce
 			// (the build reads the whole note, not the section being rendered).
 			const switched = !existing || existing.sourcePath !== sourcePath;
-			if (existing && switched) existing.host.classList.add(RV_PENDING_CLASS);
+			if (existing && switched) hideForOtherNote(existing);
 			scheduleRender(sizer, sourcePath, "postprocessor", switched ? 0 : 50);
 		},
 	);
@@ -1733,9 +1805,11 @@ export function registerReadingView(plugin: ColumnsPlugin): () => void {
 		const state = states.get(sizer);
 		if (state?.sourcePath === path) return;
 		if (!view.getViewData().includes("col-start")) {
-			if (state) state.host.classList.add(RV_PENDING_CLASS);
+			if (state) hideForOtherNote(state);
 			return;
 		}
+		// Before Obsidian lays out the note's (hidden) sections, see reading-scroll.
+		installReadingScrollMapping((view.previewMode as {renderer?: unknown}).renderer);
 		const host = state?.host ?? ensureWrapperHost(previewEl, sizer);
 		host.classList.add(RV_PENDING_CLASS);
 		previewEl.classList.add(RV_ACTIVE_CLASS);
@@ -1765,7 +1839,7 @@ export function registerReadingView(plugin: ColumnsPlugin): () => void {
 		beforeFileChange: (view, next) => {
 			const sizer = ownSizerOf(view);
 			const state = sizer ? states.get(sizer) : undefined;
-			if (state && state.sourcePath !== next?.path) state.host.classList.add(RV_PENDING_CLASS);
+			if (state && state.sourcePath !== next?.path) hideForOtherNote(state);
 		},
 		// Build the new note's columns as soon as its text is in the view, or
 		// get reading view ready for them while the pane shows the editor.
@@ -1795,7 +1869,7 @@ export function registerReadingView(plugin: ColumnsPlugin): () => void {
 			for (const sizer of activeSizers) {
 				const state = states.get(sizer);
 				if (state && sizer.isConnected && currentPathForSizer(sizer) !== state.sourcePath) {
-					state.host.classList.add(RV_PENDING_CLASS);
+					hideForOtherNote(state);
 				}
 			}
 		}),

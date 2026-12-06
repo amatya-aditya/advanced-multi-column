@@ -109,6 +109,32 @@ export default [
 			assert.deepEqual(await savedCounts(o, "A.md", [t]), [1]);
 		},
 	},
+	{
+		name: "keeps column edits and their blank lines when switching to reading view without Escape (#61)",
+		async run(o) {
+			await o.call("write", "A.md", fixture("A.md"));
+			await o.call("layout", "A.md");
+			const t = await typeInColumn(o, "L", 0);
+			for (let i = 0; i < 3; i++) {
+				await o.key("Enter");
+				await o.sleep(50);
+			}
+			const t2 = token();
+			await o.type(t2);
+			// The view header's reading/editing button, clicked as a user would.
+			const toggle = () => o.ev(`(() => {
+				const b = [...app.workspace.getLeavesOfType("markdown")[0].view.containerEl.querySelectorAll(".view-actions .view-action")]
+					.find((e) => e.querySelector("svg.lucide-book-open, svg.lucide-edit-3, svg.lucide-pencil"));
+				const r = b.getBoundingClientRect();
+				return {x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2)};
+			})()`);
+			await o.click(await toggle());
+			assert.ok(await waitFor(o, async () => await o.ev(`app.workspace.getLeavesOfType("markdown")[0].view.getMode()`) === "preview", 2000), "reading view did not open");
+			assert.deepEqual(await savedCounts(o, "A.md", [t, t2]), [1, 1]);
+			assert.ok((await o.call("read", "A.md")).includes(`${t}\n\n\n${t2}`), "the two blank lines were not kept");
+			await o.click(await toggle());
+		},
+	},
 	...["escape", "explorer", "close"].map((ending) => ({
 		name: `same note in two panes: drafts in both panes are kept (${ending})`,
 		async run(o) {

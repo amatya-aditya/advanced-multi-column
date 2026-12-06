@@ -36,6 +36,38 @@ async function press(o, pt, button) {
 
 const menuTitles = (o) => o.ev(`[...document.querySelectorAll(".menu .menu-item-title")].map((t) => t.textContent)`);
 
+/**
+ * Window and rendering state, to explain a reading view that did not render
+ * or restore, and how much longer it took to get there ("never" if it didn't
+ * in 15 s). Only call it once a check has failed: it waits.
+ */
+const readingDiagnosis = async (o) => await o.ev(`(() => {
+	const view = app.workspace.getLeavesOfType("markdown")[0]?.view;
+	const pv = view?.containerEl.querySelector(".markdown-reading-view .markdown-preview-view");
+	const host = pv?.querySelector(":scope > .amc-reading-columns-host");
+	const r = view?.previewMode?.renderer;
+	return JSON.stringify({
+		file: view?.file?.path, mode: view?.getMode?.(), visibility: document.visibilityState, focus: document.hasFocus(),
+		activeWindowIsMain: activeWindow === window, queued: !!r?.queued, sections: r?.sections?.length,
+		layer: host?.querySelector(".columns-rv-wrapper")?.dataset.columnsSourcePath ?? null,
+		pending: !!host?.classList.contains("amc-rv-pending"), active: !!pv?.classList.contains("amc-reading-columns-active"),
+		scrollTop: Math.round(pv?.scrollTop ?? -1), scrollHeight: Math.round(pv?.scrollHeight ?? -1),
+		history: view?.leaf.history.backHistory.map((h) => h.state?.state?.file),
+		domSections: pv?.querySelector(".markdown-preview-sizer")?.children.length,
+	});
+})()`) + " settled " + await o.ev(`(async () => {
+	const t0 = performance.now();
+	while (performance.now() - t0 < 15000) {
+		const view = app.workspace.getLeavesOfType("markdown")[0]?.view;
+		const pv = view?.containerEl.querySelector(".markdown-reading-view .markdown-preview-view");
+		const host = pv?.querySelector(":scope > .amc-reading-columns-host");
+		const layer = host?.querySelector(".columns-rv-wrapper")?.dataset.columnsSourcePath ?? null;
+		if (view?.file?.path.includes("Plain") ? !pv?.classList.contains("amc-reading-columns-active") : layer === view?.file?.path && !host.classList.contains("amc-rv-pending")) return "after " + Math.round(performance.now() - t0) + " ms more";
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	return "never";
+})()`);
+
 /** The first frame where another note's columns, or the note without columns, were on screen. */
 function badFrame(samples) {
 	return samples.find((s) => s.error || (s.layer && s.layer !== s.file) || s.nativeVisible > 0) ?? null;
@@ -235,7 +267,7 @@ export default [
 				const samples = await switchWhileWatching(o, to);
 				assert.equal(badFrame(samples), null, `bad frame switching to ${to}: ${JSON.stringify(badFrame(samples))}`);
 				const shown = samples.filter((s) => s.layer === to);
-				assert.ok(shown.length > 0, `${to}'s columns never appeared`);
+				if (shown.length === 0) assert.fail(`${to}'s columns never appeared; last frame ${JSON.stringify(samples.at(-1))}; now ${await readingDiagnosis(o)}`);
 				// Once shown, the columns stay where they are (no jump when the header appears).
 				const tops = new Set(shown.map((s) => s.headingTop));
 				assert.ok(Math.max(...tops) - Math.min(...tops) <= 2, `columns moved after appearing: ${[...tops]}`);
@@ -252,11 +284,13 @@ export default [
 			const before = await o.call("reading", "L");
 			await o.call("open", "L", to, "preview");
 			await o.sleep(2500);
+			// What Obsidian saved for the note, which going back restores.
+			const saved = await o.ev("JSON.stringify(app.workspace.getLeavesOfType('markdown')[0].history.backHistory.at(-1)?.eState ?? null)");
 			await o.call("back", "L");
 			await o.sleep(3000);
 			const after = await o.call("reading", "L");
-			assert.equal(after.file, from);
-			assert.ok(Math.abs(after.scrollTop - before.scrollTop) < 400, `scroll ${before.scrollTop} -> ${after.scrollTop}`);
+			if (after.file !== from) assert.fail(`went back to ${after.file}, not ${from}: ${await readingDiagnosis(o)}`);
+			if (Math.abs(after.scrollTop - before.scrollTop) >= 400) assert.fail(`scroll ${before.scrollTop} -> ${after.scrollTop}; saved ${saved}: ${await readingDiagnosis(o)}`);
 		},
 	})),
 	{
@@ -471,4 +505,41 @@ export default [
 			}
 		},
 	})),
+	{
+		name: "section post-processors get one section at a time, in columns and outside them (#61)",
+		async run(o) {
+			await o.call("write", "Sections.md", "Out A\n\n\n\nOut B\n\n%% col-start %%\n%% col-break %%\nLine one\n\n\nLine two\n%% col-break %%\nColumn 2\n%% col-end %%\nOut C\n\n\nOut D\n");
+			// What Preserve Blank Lines does: one spacer per blank line past the first above a section.
+			await o.ev(`(() => {
+				window.__amcBlankLines = true;
+				if (!window.__amcBlankLineProbe) {
+					window.__amcBlankLineProbe = true;
+					app.plugins.plugins["advanced-multi-column"].registerMarkdownPostProcessor((el, ctx) => {
+						if (!window.__amcBlankLines) return;
+						const info = ctx.getSectionInfo(el);
+						if (!info) return;
+						const lines = info.text.split("\\n");
+						let blanks = 0;
+						for (let i = info.lineStart - 1; i >= 0 && lines[i].trim() === ""; i--) blanks++;
+						for (let i = 1; i < blanks; i++) el.prepend(createDiv({cls: "amc-e2e-blank-line", text: "\\u00a0"}));
+					});
+				}
+				return true;
+			})()`);
+			try {
+				await o.call("layout", "Plain.md");
+				assert.ok(await o.call("openReading", "Sections.md"), "the columns did not show");
+				await o.sleep(800);
+				const spacers = await o.ev(`(() => {
+					const shown = [...${leafSelector}.querySelectorAll(".columns-rv-wrapper .amc-e2e-blank-line")];
+					// The text of the section the spacer was added to.
+					const sectionText = (s) => s.parentElement.querySelector(":scope > :not(.amc-e2e-blank-line)")?.textContent.trim();
+					return shown.map((s) => (s.closest(".column-item") ? "column " : "") + sectionText(s));
+				})()`);
+				assert.deepEqual(spacers.sort(), ["Out B", "Out B", "Out D", "column Line two"].sort());
+			} finally {
+				await o.ev("window.__amcBlankLines = false");
+			}
+		},
+	},
 ];
