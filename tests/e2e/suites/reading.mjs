@@ -5,6 +5,26 @@ import {fixture} from "../lib/fixtures.mjs";
 
 const leafSelector = "app.workspace.getLeavesOfType('markdown')[0].view.containerEl";
 
+// Measuring the computed border alone misses a divider clipped by a scrolling column.
+async function paintedRedWidth(o) {
+	const clip = await o.ev(`(() => {
+		const r = [...${leafSelector}.querySelectorAll(".columns-container")].find(c => c.offsetWidth).getBoundingClientRect();
+		return {x: Math.floor(r.x + r.width / 2) - 24, y: Math.floor(r.y + r.height / 2), width: 48, height: 2, scale: 1 / devicePixelRatio};
+	})()`);
+	const {result} = await o.send("Page.captureScreenshot", {clip});
+	return o.ev(`(async () => {
+		const image = new Image();
+		image.src = "data:image/png;base64,${result.data}";
+		await image.decode();
+		const ctx = document.createElement("canvas").getContext("2d");
+		ctx.drawImage(image, 0, 0);
+		const pixels = ctx.getImageData(0, 0, image.width, 1).data;
+		let red = 0;
+		for (let i = 0; i < pixels.length; i += 4) red += Math.max(0, pixels[i] - pixels[i+1]);
+		return Math.round(red / (239 - 68));
+	})()`);
+}
+
 /** Open `to` in pane L while recording what reading view shows on every frame. */
 function switchWhileWatching(o, to, ms = 3000) {
 	return o.ev(`(async () => {
@@ -74,6 +94,61 @@ function badFrame(samples) {
 }
 
 export default [
+	{
+		name: "the full global divider is visible at each width in reading view (#64)",
+		async run(o) {
+			await o.call("write", "Divider.md", "%% col-start %%\n%% col-break %%\nLeft column\n%% col-break %%\nRight column\n%% col-end %%");
+			try {
+				await o.call("setting", "verticalDividerColor", "red");
+				assert.ok(await o.call("openReading", "Divider.md"));
+				const widths = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+				const painted = [];
+				for (const width of widths) {
+					await o.call("setting", "verticalDividerWidthPx", width);
+					painted.push(await paintedRedWidth(o));
+				}
+				assert.deepEqual(painted, widths);
+			} finally {
+				await o.call("setting", "verticalDividerWidthPx", 1);
+				await o.call("setting", "verticalDividerColor", "gray");
+			}
+		},
+	},
+	{
+		name: "targeted dividers follow a stack group and respect explicit overrides (#64)",
+		async run(o) {
+			await o.call("write", "GroupDivider.md", [
+				"%% col-start %%", "%% col-break:stk:1 %%", "A", "%% col-break:stk:1 %%", "B",
+				"%% col-break:sep:0 %%", "C", "%% col-break:sep:1,sc:red %%", "D",
+				"%% col-break %%", "E", "%% col-break %%", "F", "%% col-end %%",
+			].join("\n"));
+			try {
+				assert.ok(await o.call("openReading", "GroupDivider.md"));
+				assert.deepEqual(await o.call("dividers", "L"), ["vertical", "vertical red", "vertical"]);
+				await o.call("setting", "styleTargetMode", "specific");
+				await o.call("setting", "styleTargetColumnIndex", 2);
+				assert.deepEqual(await o.call("dividers", "L"), ["vertical", "vertical red"]);
+				await o.call("setting", "styleTargetColumnIndex", 3);
+				assert.deepEqual(await o.call("dividers", "L"), ["vertical red"]);
+			} finally {
+				await o.call("setting", "styleTargetColumnIndex", 1);
+				await o.call("setting", "styleTargetMode", "all");
+			}
+		},
+	},
+	...["source", "preview"].map((mode) => ({
+		name: `trailing blank lines each occupy one line in ${mode === "source" ? "live preview" : "reading view"} (#61)`,
+		async run(o) {
+			const blocks = [0, 1, 2, 3].map(n =>
+				`%% col-start %%\n%% col-break %%\nLast line of text\n${"\n".repeat(n)}%% col-break %%\nColumn 2\n%% col-end %%`);
+			await o.call("write", "Trailing.md", blocks.join("\n\n"));
+			await o.call("layout", "Trailing.md", undefined, mode);
+			const heights = await o.ev(`[...${leafSelector}.querySelectorAll(".columns-container")].filter(c => c.offsetWidth).map(c => c.offsetHeight)`);
+			assert.equal(heights.length, 4);
+			const line = heights[1] - heights[0];
+			assert.ok(line > 10 && heights.slice(1).every((h, i) => Math.abs(h - heights[i] - line) <= 1), heights.join(", "));
+		},
+	})),
 	{
 		name: "markers inside an HTML block don't show above the columns (#38)",
 		async run(o) {

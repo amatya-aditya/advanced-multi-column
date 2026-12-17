@@ -1,6 +1,6 @@
 import {EditorView} from "@codemirror/view";
 import {Component, MarkdownRenderer, Scope, setIcon} from "obsidian";
-import {findColumnRegions, serializeColumns, trimBlankLines} from "../core/parser";
+import {findColumnRegions, serializeColumns, trimBlankLines, trimLeadingBlankLines} from "../core/parser";
 import {getPluginInstance} from "../core/plugin-ref";
 import {ColumnEditorSuggest, SlashCommandSuggest} from "../editor/editor-suggest";
 import {ThirdPartySuggestBridge} from "../editor/third-party-suggest";
@@ -43,7 +43,7 @@ export function parseColumnHeader(content: string): {type: string; title: string
 		if (trimmed.length === 0) continue;
 		const match = trimmed.match(HEADER_RE);
 		if (!match) return null;
-		const rest = trimBlankLines([...lines.slice(0, i), ...lines.slice(i + 1)].join("\n"));
+		const rest = trimLeadingBlankLines(lines.slice(i + 1).join("\n"));
 		return {type: match[1]!, title: match[2]!.trim(), restContent: rest};
 	}
 	return null;
@@ -90,8 +90,7 @@ function renderColumnHeader(colEl: HTMLElement, content: string): string {
  */
 function withHeader(fullContent: string, shownContent: string, nextContent: string): string {
 	if (shownContent === fullContent) return nextContent;
-	const header = fullContent.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "";
-	return nextContent.trim().length > 0 ? `${header}\n${nextContent}` : header;
+	return fullContent.slice(0, fullContent.length - shownContent.length) + nextContent;
 }
 
 // ── Render Context ──────────────────────────────────────────
@@ -178,9 +177,17 @@ export function getColumnElements(container: HTMLElement): HTMLElement[] {
 
 // ── Separator Element Builder ────────────────────────────────
 
-export function buildSeparatorElement(container: HTMLElement, col: ColumnData): void {
+export function buildSeparatorElement(container: HTMLElement, col: ColumnData, afterCol?: number): void {
 	const style = col.style;
-	if (!style?.separator) return;
+	if (!style?.separator) {
+		// Only row gaps have a global divider. In live preview the resize
+		// handle owns it. In reading view it lives outside both scroll areas.
+		if (afterCol !== undefined && style?.separator !== false) {
+			const sep = container.createDiv({cls: "column-separator-visual amc-global-divider"});
+			sep.dataset.afterCol = String(afterCol);
+		}
+		return;
+	}
 
 	const color = COLOR_CSS[style.separatorColor as StyleColorOption ?? "gray"] ?? COLOR_CSS.gray;
 
@@ -204,6 +211,17 @@ export function buildSeparatorElement(container: HTMLElement, col: ColumnData): 
 }
 
 // ── Compact Preview Spacing ─────────────────────────────────
+
+/** Markdown has no rendered block after the last line to carry its spacing. */
+export function createColumnPreview(colEl: HTMLElement, content: string): HTMLElement {
+	const preview = colEl.createDiv({cls: "column-preview markdown-rendered"});
+	const end = content.trimEnd().length;
+	if (end > 0 && end < content.length) {
+		const trailingLines = content.slice(end).split("\n").length - 1;
+		if (trailingLines > 0) preview.setCssProps({"padding-bottom": `${trailingLines}lh`});
+	}
+	return preview;
+}
 
 export function applyCompactPreviewSpacing(target: HTMLElement): void {
 	target.setCssProps({
@@ -1033,7 +1051,7 @@ function renderEditableTextSegment(
 function spliceTextSegment(content: string, from: number, to: number, text: string): string {
 	const before = content.slice(0, from).replace(/\s+$/, "");
 	const after = content.slice(to).replace(/^\s*\n/, "");
-	const middle = trimBlankLines(text);
+	const middle = to === content.length ? trimLeadingBlankLines(text) : trimBlankLines(text);
 	return [before, middle, after].filter((part) => part.length > 0).join("\n\n");
 }
 
@@ -1288,7 +1306,7 @@ function renderNestedRegion(
 				ctx.view,
 			);
 
-			const previewEl = colEl.createDiv({cls: "column-preview markdown-rendered"});
+			const previewEl = createColumnPreview(colEl, col.content);
 			applyCompactPreviewSpacing(previewEl);
 
 			if (colContent.length > 0) {
@@ -1468,7 +1486,7 @@ export function buildColumns(container: HTMLElement, ctx: RenderContext): void {
 				toolbarActions.appendChild(addBtn);
 				if (columns.length > 1) buildRemoveButton(toolbarActions, deleteColumn, () => !columns[i]?.content.trim());
 
-				const previewEl = colEl.createDiv({cls: "column-preview markdown-rendered"});
+				const previewEl = createColumnPreview(colEl, col.content);
 				applyCompactPreviewSpacing(previewEl);
 				let liveEdit: LiveEditHandle | null = null;
 

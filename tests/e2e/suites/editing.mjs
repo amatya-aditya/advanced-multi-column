@@ -1,7 +1,7 @@
 // Live preview: text typed in a column is never lost or duplicated.
 
 import assert from "node:assert/strict";
-import {fixture} from "../lib/fixtures.mjs";
+import {fencedColumnNote, fixture} from "../lib/fixtures.mjs";
 
 let n = 0;
 const token = () => `tok${Date.now().toString(36)}x${++n}`;
@@ -68,6 +68,51 @@ async function typeInColumn(o, side, index) {
 }
 
 export default [
+	{
+		name: "switching views with an untouched column does not signal an edit (#63)",
+		async run(o) {
+			const text = fencedColumnNote("[abc]");
+			await o.call("write", "Untouched.md", text);
+			await o.call("layout", "Untouched.md");
+			await o.click(await o.call("columnPoint", "L", 0));
+			assert.ok(await waitFor(o, () => o.call("focusInColumnEditor", "L")));
+			const changes = await o.ev(`(async () => {
+				const view = app.workspace.activeLeaf.view;
+				const original = view.onInternalDataChange;
+				let changes = 0;
+				view.onInternalDataChange = function(...args) {
+					changes++;
+					return original.apply(this, args);
+				};
+				try {
+					await view.leaf.setViewState({type: "markdown", state: {file: view.file.path, mode: "preview"}});
+					if (view.getMode() !== "preview") throw new Error("did not switch to reading view");
+					return changes;
+				} finally {
+					view.onInternalDataChange = original;
+				}
+			})()`);
+			assert.equal(await o.call("read", "Untouched.md"), text);
+			assert.equal(changes, 0);
+		},
+	},
+	{
+		name: "rewriting a sibling keeps the edited column's trailing lines stable (#61)",
+		async run(o) {
+			const path = "LastLines.md";
+			await o.call("write", path, "%% col-start %%\n\n%% col-break %%\n\nLeft\n\n%% col-break %%\n\nRight\n\n%% col-end %%");
+			await o.call("layout", path);
+			await o.click(await o.call("columnPoint", "L", 0));
+			assert.ok(await waitFor(o, () => o.call("focusInColumnEditor", "L")));
+			await o.type("\n\n\n");
+			await o.key("Escape");
+			await o.sleep(500);
+			const t = await typeInColumn(o, "L", 1);
+			await o.key("Escape");
+			assert.deepEqual(await savedCounts(o, path, [t]), [1]);
+			assert.match(await o.call("read", path), /Left\n{5}%% col-break/);
+		},
+	},
 	{
 		name: "keeps column edits when another note is opened from the file explorer",
 		async run(o) {

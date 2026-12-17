@@ -13,7 +13,7 @@ import {splitMarkdownSections, type MarkdownSection} from "./core/markdown-secti
 import {applyNoteFootnotes, buildFootnoteSection, wireReadingFootnotes} from "./render/footnote-render";
 import {wireReadingLinkEvents} from "./render/reading-link-events";
 import {applyColumnStyle, applyContainerStyle, BACKGROUND_CSS, COLOR_CSS, HEADER_BORDER_CSS} from "./core/column-style";
-import {buildSeparatorElement, groupColumns, parseColumnHeader} from "./render/column-renderer";
+import {buildSeparatorElement, createColumnPreview, groupColumns, parseColumnHeader} from "./render/column-renderer";
 import {addFoldControls, refreshHeadingFolds} from "./render/fold";
 import {pieceOfBlock, renderWithSource, type PieceSource} from "./render/section-source";
 import type {ColumnRegion} from "./core/types";
@@ -732,19 +732,15 @@ function buildColumnsRegion(
 	for (let gi = 0; gi < groups.length; gi++) {
 		const group = groups[gi]!;
 
-		// `sep:0` on the column before this group hides the global divider.
-		let hideDividerBefore = false;
 		if (gi > 0) {
 			const prevGroup = groups[gi - 1]!;
-			const prevCol = region.columns[prevGroup.indices[prevGroup.indices.length - 1]!]!;
-			buildSeparatorElement(containerEl, prevCol);
-			hideDividerBefore = prevCol.style?.separator === false;
+			const leftIndex = prevGroup.indices[prevGroup.indices.length - 1]!;
+			buildSeparatorElement(containerEl, region.columns[leftIndex]!, leftIndex);
 		}
 
 		let groupParent: HTMLElement;
 		if (group.isStack && !isContainerStacked && group.indices.length > 0) {
 			const stackGroupEl = containerEl.createDiv({cls: "columns-stack-group"});
-			stackGroupEl.toggleClass("amc-no-divider-before", hideDividerBefore);
 			const maxWidth = Math.max(...group.indices.map((idx) => region.columns[idx]!.widthPercent));
 			if (maxWidth > 0) {
 				const sepTotal = (groups.length - 1) * 8;
@@ -767,7 +763,6 @@ function buildColumnsRegion(
 
 			const colEl = groupParent.createDiv({cls: "column-item"});
 			colEl.dataset.colIndex = String(ci);
-			if (gi2 === 0 && groupParent === containerEl) colEl.toggleClass("amc-no-divider-before", hideDividerBefore);
 			applyColumnStyle(colEl, col.style);
 
 			if (group.isStack) {
@@ -812,7 +807,7 @@ function buildColumnsRegion(
 				}
 			}
 
-			const previewEl = colEl.createDiv({cls: "column-preview markdown-rendered"});
+			const previewEl = createColumnPreview(colEl, col.content);
 
 			if (colContent.trim().length > 0) {
 				buildColumnContent(

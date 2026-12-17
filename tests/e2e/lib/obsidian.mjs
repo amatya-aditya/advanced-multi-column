@@ -1,6 +1,7 @@
 // Launch a separate, debuggable Obsidian on a test vault, next to (not instead of) the user's.
 
 import {spawn} from "node:child_process";
+import {once} from "node:events";
 import {copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
 import {homedir, platform} from "node:os";
 import {dirname, join} from "node:path";
@@ -78,7 +79,15 @@ export async function launchObsidian({rootDir, vaultDir, pluginFiles, port}) {
 	await session.front();
 	await session.key("Escape");
 	await session.sleep(500);
-	return session;
+	return {
+		...session,
+		async quit() {
+			await session.ev("setTimeout(() => window.close(), 10)");
+			const [code] = await once(child, "exit", {signal: AbortSignal.timeout(10000)});
+			if (code !== 0) throw new Error(`Test Obsidian did not exit cleanly (code ${code})`);
+			session.close();
+		},
+	};
 }
 
 /** Re-install the page helpers (after the app reloads). */

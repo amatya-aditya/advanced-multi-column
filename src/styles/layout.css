@@ -1043,8 +1043,7 @@
 .columns-container .column-resize-handle:not(.has-separator):not(.no-separator)::before {
 	content: "";
 	position: absolute;
-	left: 50%;
-	transform: translateX(-50%);
+	left: calc((100% - var(--amc-divider-width, 0px)) / 2);
 	top: 8px;
 	bottom: 8px;
 	width: 0;
@@ -1139,23 +1138,6 @@
 .columns-container.columns-reading .column-item:not(.columns-custom-style) {
 	border: none;
 }
-
-/* Global vertical divider between reading view columns */
-.columns-container.columns-reading .columns-stack-group {
-	position: relative;
-}
-
-.columns-container.columns-reading:not(.columns-stacked) > :is(.column-item, .columns-stack-group) + :is(.column-item, .columns-stack-group):not(.amc-no-divider-before)::before {
-	content: "";
-	position: absolute;
-	left: -5px;
-	top: 8px;
-	bottom: 8px;
-	width: 0;
-	border-left: var(--amc-divider-width, 0px) var(--amc-divider-style, solid) var(--amc-divider-color, var(--background-modifier-border));
-	pointer-events: none;
-}
-
 
 /* Reading view columns are not editable: hovering them changes nothing. */
 .columns-container.columns-reading .column-item:not(.columns-custom-style):hover {
@@ -1299,6 +1281,16 @@
 	background: none;
 	border-left: var(--sep-width, 1px) var(--sep-style, solid) var(--sep-color, var(--background-modifier-border));
 	margin: 8px 2px;
+}
+
+/* Center a global separator in the existing 8px gap without taking width
+   from the columns. Per-column separators supply their own style instead. */
+.columns-container > .amc-global-divider {
+	--sep-width: var(--amc-divider-width, 0px);
+	--sep-style: var(--amc-divider-style, solid);
+	--sep-color: var(--amc-divider-color, var(--background-modifier-border));
+	margin: 8px calc(var(--sep-width) / -2);
+	pointer-events: none;
 }
 
 .columns-container .column-separator-custom {

@@ -55,13 +55,19 @@ const vaultDir = join(root, "vault");
 writeFixtures(vaultDir);
 console.log(`Test vault: ${vaultDir}`);
 
-const session = await launchObsidian({
+const launch = () => launchObsidian({
 	rootDir: root,
 	vaultDir,
 	pluginFiles: ["main.js", "manifest.json", "styles.css"].map((f) => join(repo, f)),
 	port,
 });
-const o = {...session, vaultDir};
+const o = {
+	...await launch(), vaultDir,
+	async restart() {
+		await o.quit();
+		Object.assign(o, await launch());
+	},
+};
 let failed = 0, passed = 0, open = true;
 
 for (const [suite, tests] of selected) {

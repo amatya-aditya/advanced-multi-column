@@ -2,6 +2,10 @@ const START_RE = /^%%\s*col-start(?:\s*:(.*?))?\s*%%$/;
 const BREAK_RE = /^%%\s*col-break(?:\s*:(.*?))?\s*%%$/;
 const END_RE = /^%%\s*col-end\s*%%$/;
 
+export function trimLeadingBlankLines(text: string): string {
+	return text.replace(/^(?:[ \t]*\r?\n)+/, "");
+}
+
 /**
  * Remove the blank lines before and after `text`, and nothing else. A column
  * is the text between its markers as written: `String.trim()` also took the
@@ -11,7 +15,19 @@ const END_RE = /^%%\s*col-end\s*%%$/;
  */
 export function trimBlankLines(text: string): string {
 	if (text.trim().length === 0) return "";
-	return text.replace(/^(?:[ \t]*\r?\n)+/, "").replace(/(?:\r?\n[ \t]*)+$/, "");
+	return trimLeadingBlankLines(text).replace(/(?:\r?\n[ \t]*)+$/, "");
+}
+
+/**
+ * serializeColumns surrounds each nonempty body with one blank line so the
+ * markers stand alone. Only that pair is framing. In compact blocks the
+ * content starts immediately after the marker and every trailing line counts.
+ */
+function columnContent(lines: string[]): string {
+	if (lines.length >= 2 && lines[0]!.trim() === "" && lines[lines.length - 1]!.trim() === "") {
+		return lines.slice(1, -1).join("\n");
+	}
+	return lines.join("\n");
 }
 
 /** Whether a line is one of this plugin's column markers (start, break or end). */
@@ -435,7 +451,7 @@ export function findColumnRegions(doc: string): ColumnRegion[] {
 							from: regionStartOffset,
 							to: offset + line.length,
 							columns: clampedColumns.map((column) => ({
-								content: trimBlankLines(column.lines.join("\n")),
+								content: columnContent(column.lines),
 								widthPercent: column.width,
 								style: column.style,
 								...(column.stacked && column.stacked > 0 ? {stacked: column.stacked} : {}),
