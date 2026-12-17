@@ -41,8 +41,7 @@ function buildAppearanceRules(settings: ColumnsPluginSettings): string {
 `);
 		} else {
 			rules.push(`
-.columns-container > .column-resize-handle[data-after-col="${target}"],
-.columns-container > [data-col-index="${target}"] + :is(.column-item, .columns-stack-group) {
+.columns-container > [data-after-col="${target}"] {
 	--amc-divider-width: ${dividerWidth}px;
 }
 `);
@@ -139,14 +138,9 @@ function buildNarrowStackRules(settings: ColumnsPluginSettings): string {
 		width: auto;
 	}
 
-	/* Reading view: the divider between columns becomes a horizontal line. */
-	.columns-container.columns-reading:not(.columns-stacked) > :is(.column-item, .columns-stack-group) + :is(.column-item, .columns-stack-group):not(.amc-no-divider-before)::before {
-		left: 8px;
-		right: 8px;
-		top: calc(var(--amc-stack-gap) / -2);
-		bottom: auto;
-		border-left: none;
-		border-top: var(--amc-divider-width, 0px) var(--amc-divider-style, solid) var(--amc-divider-color, var(--background-modifier-border));
+	/* The separator shares the existing row gap between the two columns. */
+	.columns-container:not(.columns-stacked) > .amc-global-divider {
+		margin: calc((var(--amc-stack-gap) + var(--sep-width)) / -2) 8px;
 	}
 }
 `;

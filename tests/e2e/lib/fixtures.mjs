@@ -5,6 +5,12 @@ import {join} from "node:path";
 
 const cols = (...columns) => ["%% col-start %%", "", ...columns.flatMap((c) => ["%% col-break %%", "", c, ""]), "%% col-end %%"].join("\n");
 
+/** The entire note is a single compact block, as in #63. */
+export function fencedColumnNote(label) {
+	return ["%% col-start %%", "%% col-break:b:primary %%", "- left", "%% col-break:b:primary %%",
+		"- right", "", "```bash", `# ${label}`, "```", "%% col-end %%"].join("\n");
+}
+
 /** A long note: `sections` sections, a column block every third, embeds, code, lists. */
 function longNote(title, word, sections) {
 	const lorem = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua.";
