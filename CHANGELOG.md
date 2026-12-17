@@ -4,6 +4,15 @@ All notable changes to **Advanced Multi Column** are listed here, newest first.
 Versions follow [Semantic Versioning](https://semver.org/). Each version links to its
 [GitHub release](https://github.com/amatya-aditya/advanced-multi-column/releases).
 
+## [2.6.5](https://github.com/amatya-aditya/advanced-multi-column/releases/tag/2.6.5) - 2026-12-17
+
+### Fixed
+- Blank lines at the end of a column now appear in Live Preview and Reading view and survive edits to neighboring columns ([#61](https://github.com/amatya-aditya/advanced-multi-column/issues/61)).
+- Reading view now shows vertical dividers at the selected width, including the 1 px default ([#64](https://github.com/amatya-aditya/advanced-multi-column/issues/64)).
+
+### Saving
+- Closing an unchanged column editor no longer signals an edit or schedules a save on quit. The reported file loss on restart ([#63](https://github.com/amatya-aditya/advanced-multi-column/issues/63)) remains unconfirmed.
+
 ## [2.6.4](https://github.com/amatya-aditya/advanced-multi-column/releases/tag/2.6.4) - 2026-12-05
 
 ### Fixed
