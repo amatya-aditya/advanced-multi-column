@@ -4,6 +4,11 @@ All notable changes to **Advanced Multi Column** are listed here, newest first.
 Versions follow [Semantic Versioning](https://semver.org/). Each version links to its
 [GitHub release](https://github.com/amatya-aditya/advanced-multi-column/releases).
 
+## [2.6.6](https://github.com/amatya-aditya/advanced-multi-column/releases/tag/2.6.6) - 2026-12-18
+
+### Fixed
+- A note with columns is no longer emptied when Obsidian restarts with the Any Block plugin enabled. The same applies to any plugin that rebuilds the view while a note loads ([#63](https://github.com/amatya-aditya/advanced-multi-column/issues/63)).
+
 ## [2.6.5](https://github.com/amatya-aditya/advanced-multi-column/releases/tag/2.6.5) - 2026-12-17
 
 ### Fixed
