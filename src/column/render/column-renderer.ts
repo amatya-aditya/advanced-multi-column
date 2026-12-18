@@ -1,5 +1,6 @@
 import {EditorView} from "@codemirror/view";
-import {Component, MarkdownRenderer, Scope, setIcon} from "obsidian";
+import {Component, editorInfoField, MarkdownRenderer, MarkdownView, Scope, setIcon} from "obsidian";
+import {isLoadingFile} from "../view-hooks";
 import {findColumnRegions, serializeColumns, trimBlankLines, trimLeadingBlankLines} from "../core/parser";
 import {getPluginInstance} from "../core/plugin-ref";
 import {ColumnEditorSuggest, SlashCommandSuggest} from "../editor/editor-suggest";
@@ -289,7 +290,7 @@ export function renderMarkdown(
 				.then(() => {
 					if (footnotes) applyNoteFootnotes(target, footnotes, {inlineNumbers: []}, "live");
 				});
-		void renderWithSource(plugin.app, markdown, parent, sourcePath, component, livePreviewPieceSource(ctx, content)).then(() => {
+		const render = () => void renderWithSource(plugin.app, markdown, parent, sourcePath, component, livePreviewPieceSource(ctx, content)).then(() => {
 			if (footnotes && piece) applyNoteFootnotes(parent, footnotes, piece, "live");
 			void Promise.all(renderLiveFootnoteDefinitions(parent, definitions, renderFootnotes));
 			// Unwrap <p> inside <li> (loose lists) so parent items render
@@ -307,9 +308,32 @@ export function renderMarkdown(
 				wireTaskCheckboxes(parent, content, onContentChange);
 			}
 		});
+		// A loading note reaches the editor before the reading view, and other
+		// plugins' post-processors run inside render. One that rebuilds the
+		// view (Any Block) made Obsidian save the empty reading text (#63), so
+		// render once the view holds the note: still before the next frame.
+		const owner = ctx.view.state.field(editorInfoField, false);
+		if (owner instanceof MarkdownView && isLoadingFile(owner)) {
+			let unloaded = false;
+			component.register(() => { unloaded = true; });
+			queueMicrotask(() => {
+				if (unloaded) return;
+				try {
+					render();
+				} catch {
+					showRenderError(parent);
+				}
+			});
+		} else {
+			render();
+		}
 	} catch {
-		parent.createDiv({cls: "column-render-error", text: "Failed to render content"});
+		showRenderError(parent);
 	}
+}
+
+function showRenderError(parent: HTMLElement): void {
+	parent.createDiv({cls: "column-render-error", text: "Failed to render content"});
 }
 
 /**

@@ -11,7 +11,7 @@ import {mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
-import {writeFixtures} from "./lib/fixtures.mjs";
+import {rebuildViewPlugin, writeFixtures} from "./lib/fixtures.mjs";
 import {launchObsidian} from "./lib/obsidian.mjs";
 import editing from "./suites/editing.mjs";
 import livepreview from "./suites/livepreview.mjs";
@@ -60,6 +60,7 @@ const launch = () => launchObsidian({
 	vaultDir,
 	pluginFiles: ["main.js", "manifest.json", "styles.css"].map((f) => join(repo, f)),
 	port,
+	extraPlugins: [rebuildViewPlugin],
 });
 const o = {
 	...await launch(), vaultDir,

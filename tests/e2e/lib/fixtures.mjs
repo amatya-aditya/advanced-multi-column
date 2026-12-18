@@ -5,6 +5,31 @@ import {join} from "node:path";
 
 const cols = (...columns) => ["%% col-start %%", "", ...columns.flatMap((c) => ["%% col-break %%", "", c, ""]), "%% col-end %%"].join("\n");
 
+/**
+ * Stand-in for Any Block (#63). While the workspace restores, its
+ * post-processor rebuilds the active view on a non-empty `[...]`, as Any
+ * Block's check does. That rebuild made Obsidian save a restored note empty.
+ */
+export const rebuildViewPlugin = {
+	id: "amc-e2e-rebuild-view",
+	files: {
+		"manifest.json": JSON.stringify({id: "amc-e2e-rebuild-view", name: "AMC e2e rebuild view", version: "1.0.0", minAppVersion: "1.0.0", description: "Test stand-in for Any Block.", author: "AMC e2e", isDesktopOnly: false}),
+		"main.js": `const {MarkdownView, Plugin} = require("obsidian");
+module.exports = class extends Plugin {
+	onload() {
+		const done = new Set();
+		this.registerMarkdownPostProcessor((el, ctx) => {
+			if (this.app.workspace.layoutReady || done.has(ctx.sourcePath) || !/\\[\\w[^\\]]*\\]/.test(el.textContent)) return;
+			done.add(ctx.sourcePath);
+			window.amcE2eRebuilds = (window.amcE2eRebuilds ?? 0) + 1;
+			this.app.workspace.getActiveViewOfType(MarkdownView)?.leaf.rebuildView();
+		});
+	}
+};
+`,
+	},
+};
+
 /** The entire note is a single compact block, as in #63. */
 export function fencedColumnNote(label) {
 	return ["%% col-start %%", "%% col-break:b:primary %%", "- left", "%% col-break:b:primary %%",

@@ -28,8 +28,9 @@ function obsidianConfigDir() {
 /**
  * Start Obsidian with its own user data folder (so it runs next to the user's
  * Obsidian) on `vaultDir`, enable the plugin, and return a CDP session.
+ * `extraPlugins` ({id, files: {name: text}}) load before it.
  */
-export async function launchObsidian({rootDir, vaultDir, pluginFiles, port}) {
+export async function launchObsidian({rootDir, vaultDir, pluginFiles, port, extraPlugins = []}) {
 	const userData = join(rootDir, "userdata");
 	mkdirSync(userData, {recursive: true});
 	writeFileSync(join(userData, "obsidian.json"), JSON.stringify({vaults: {amce2e0000000001: {path: vaultDir, ts: 1, open: true}}}));
@@ -41,7 +42,13 @@ export async function launchObsidian({rootDir, vaultDir, pluginFiles, port}) {
 	const pluginDir = join(vaultDir, ".obsidian", "plugins", PLUGIN_ID);
 	mkdirSync(pluginDir, {recursive: true});
 	for (const f of pluginFiles) copyFileSync(f, join(pluginDir, f.split(/[\\/]/).pop()));
-	writeFileSync(join(vaultDir, ".obsidian", "community-plugins.json"), JSON.stringify([PLUGIN_ID]));
+	for (const {id, files} of extraPlugins) {
+		const dir = join(vaultDir, ".obsidian", "plugins", id);
+		mkdirSync(dir, {recursive: true});
+		for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+	}
+	const ids = [...extraPlugins.map((p) => p.id), PLUGIN_ID];
+	writeFileSync(join(vaultDir, ".obsidian", "community-plugins.json"), JSON.stringify(ids));
 
 	const child = spawn(obsidianExecutable(), [`--user-data-dir=${userData}`, `--remote-debugging-port=${port}`], {detached: true, stdio: "ignore"});
 	child.unref();
@@ -63,7 +70,7 @@ export async function launchObsidian({rootDir, vaultDir, pluginFiles, port}) {
 		// tore down each other's reading view columns.
 		await app.plugins.loadManifests();
 		await app.plugins.setEnable(true);
-		if (!app.plugins.plugins[${JSON.stringify(PLUGIN_ID)}]) await app.plugins.enablePluginAndSave(${JSON.stringify(PLUGIN_ID)});
+		for (const id of ${JSON.stringify(ids)}) if (!app.plugins.plugins[id]) await app.plugins.enablePluginAndSave(id);
 		// A new vault with plugins asks whether to trust its author, shortly after it opens.
 		for (let i = 0; i < 25; i++) {
 			const trust = [...document.querySelectorAll(".modal-container button")].find((b) => /trust author/i.test(b.textContent));
