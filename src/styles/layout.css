@@ -487,6 +487,11 @@
 	display: flow-root;
 }
 
+/* Blank lines at the end of a column (class gate: nested previews inherit the variable). */
+.columns-container .column-preview.amc-trailing-lines {
+	padding-bottom: calc(var(--amc-trailing-lines) * 1lh);
+}
+
 .columns-container .column-preview > *:first-child {
 	margin-top: 0;
 }

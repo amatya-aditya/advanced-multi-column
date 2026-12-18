@@ -218,7 +218,10 @@ export function createColumnPreview(colEl: HTMLElement, content: string): HTMLEl
 	const end = content.trimEnd().length;
 	if (end > 0 && end < content.length) {
 		const trailingLines = content.slice(end).split("\n").length - 1;
-		if (trailingLines > 0) preview.setCssProps({"padding-bottom": `${trailingLines}lh`});
+		if (trailingLines > 0) {
+			preview.addClass("amc-trailing-lines");
+			preview.setCssProps({"--amc-trailing-lines": String(trailingLines)});
+		}
 	}
 	return preview;
 }
