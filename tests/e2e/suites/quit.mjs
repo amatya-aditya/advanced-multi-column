@@ -7,6 +7,7 @@ import {fencedColumnNote} from "../lib/fixtures.mjs";
 
 export default [
 	{
+		// The vault's Any Block stand-in rebuilds the restored view (see rebuildViewPlugin).
 		name: "restoring reading tabs opened from live preview leaves fenced code untouched (#63)",
 		async run(o) {
 			const notes = [];
@@ -26,6 +27,7 @@ export default [
 				assert.equal(await o.ev(`${view}.getMode()`), "preview");
 			}
 			await o.restart();
+			assert.equal(await o.ev("window.amcE2eRebuilds"), 1, "the stand-in did not rebuild the restored view");
 			assert.equal(await o.call("activeFile"), "Restart3.md");
 			// Obsidian can defer restoring background tabs until they are shown.
 			for (const {path, label} of notes.reverse()) {
